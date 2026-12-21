@@ -562,7 +562,8 @@ $('#read').onclick=async()=>{
       empty:'No component boxes found. Make sure the BOM page is ticked, or paste the BOM text below.',
       file_ocr:'Image OCR requires running from a local server (e.g. python3 -m http.server) because browsers block Web Workers on file:// URLs. Digital PDFs still work directly.'
     };
-    status(m[e?.code]||(e?.message||'Something went wrong reading this file.'),true);
+    const detail=typeof e==='string'?e:(e?.message||e?.type||'');
+    status(m[e?.code]||(detail?`Couldn't read file: ${detail}`:'Something went wrong reading this file.'),true);
   }finally{$('#read').disabled=!files.some(f=>f.on);$('#stop').hidden=true;ctl=null}
 };
 

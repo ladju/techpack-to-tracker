@@ -1,4 +1,4 @@
-const CACHE = 'tp2t-offline-v1';
+const CACHE = 'tp2t-offline-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -8,6 +8,8 @@ const ASSETS = [
   './vendor/pdfjs/pdf.worker.min.js',
   './vendor/tesseract/tesseract.min.js',
   './vendor/tesseract/worker.min.js',
+  './vendor/tesseract/tesseract-core-simd-lstm.wasm.js',
+  './vendor/tesseract/tesseract-core-lstm.wasm.js',
   './vendor/tesseract/tesseract-core-simd.wasm.js',
   './vendor/tesseract/tesseract-core.wasm.js',
   './vendor/tesseract/eng.traineddata.gz'
