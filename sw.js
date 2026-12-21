@@ -1,7 +1,8 @@
-const CACHE = 'tp2t-offline-v11';
+const CACHE = 'tp2t-offline-v12';
 const ASSETS = [
   './',
   './index.html',
+  './coloro-db.js',
   './bom-parser.js',
   './manifest.json',
   './vendor/pdfjs/pdf.min.js',

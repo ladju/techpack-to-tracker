@@ -175,6 +175,7 @@ td small.lt{display:block;color:#1d4ed8;font-size:12px}
 
 </main>
 
+<script src="coloro-db.js"></script>
 <script src="bom-parser.js"></script>
 <script>
 {
@@ -684,6 +685,11 @@ $('#stop').onclick=()=>ctl?.abort();
 
 function applyParsed(arr,sourceLabel){
   const comps=arr.map(x=>Object.fromEntries(F.map(f=>[f,String(x[f]??'').trim()])));
+  const cdb=window.COLORO_DB||{};
+  for(const x of comps){
+    const cc=x.colorCode.replace(/\s+/g,'').toUpperCase();
+    if(cc&&cdb[cc]){x.colorCode=cc;x.color=cdb[cc]}
+  }
   const bestCol=new Map();
   for(const x of comps){
     if(!x.colorCode||!x.color)continue;
