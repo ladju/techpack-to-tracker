@@ -12,7 +12,7 @@
   const MATERIAL_HINTS = /\b(MM|GSM|OZ|YD|SUEDE|LEATHER|MESH|FOAM|EVA|TPU|RUBBER|NYLON|POLY|POLYESTER|CANVAS|JERSEY|TRICOT|SYNTHETIC|TEXTILE|WEBBING|LACE|EYELET|THREAD|ADHESIVE|BACKER|LINING|INNERSOLE|OUTSOLE|MIDSOLE|COUNTER|BOX\s*TOE|MICROFIBER|NUBUCK|SPLIT|FULL\s*GRAIN|KNIT)\b/i;
   const COUNTRY_LIST_RE = /\([A-Z]{2}(?:\/[A-Z]{2})+\)/g;
   const LEGACY_RE = /^(?:LEGACY|OLD\s*CODE|REF)\s*[:#]?\s*[A-Z0-9-]+$/i;
-  const MAT_CODE_RE = /(?:FLEX\s*:\s*|MAT(?:ERIAL)?\s*CODE\s*[:#]?\s*)?\b([A-Z]{2,5}-\d{4,10})\b/i;
+  const MAT_CODE_RE = /(?:FLEX\s*:\s*|MAT(?:ERIAL)?\s*CODE\s*[:#]?\s*)?\b([A-Z]{2,5}-\d{5,10})\b(?![-\w])/i;
   const COLOR_CODE_RE = /\b(\d{2,4}-\d{2,4}-\d{2,4})\b/;
   const PANTONE_RE = /\b((?:PMS|TPX|TCX|PANTONE)\s*[A-Z0-9-]+)\b/i;
   const SHORT_COLOR_CODE_RE = /(?:^|[\s\/])(\d{3,4}[A-Z]?)$/;
@@ -177,6 +177,10 @@
     let colorCode = '';
     const body = [...afterCode];
 
+    if (body.length && /^VENDOR\s*COLOR$/i.test(body[body.length - 1])) {
+      body.pop();
+    }
+
     if (body.length) {
       const last = body[body.length - 1];
       const ccMatch = last.match(COLOR_CODE_RE) || last.match(PANTONE_RE);
@@ -200,8 +204,8 @@
             color = body.pop().toUpperCase();
           }
         }
-      } else if (/^(NO\s*DYE|UNBLEACHED|RAW|NATURAL|CLEAR|TRANSPARENT)$/i.test(last)) {
-        color = body.pop().toUpperCase();
+      } else if (/^(NO\s*DYE|UNBLEACHED|RAW|NATURAL|CLEAR|TRANSPARENT)(?:\s*\(\s*[A-Z]{1,3}\s*\))?$/i.test(last)) {
+        color = cleanText(body.pop().replace(/\(\s*[A-Z]{1,3}\s*\)/gi, '')).toUpperCase();
       } else if (body.length >= 2) {
         const scMatch = last.match(SHORT_COLOR_CODE_RE);
         if (scMatch && !MATERIAL_HINTS.test(last)) {
