@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tech pack to tracker</title>
+<meta name="claude:search" content="A converter that turns a footwear tech pack bill of materials into rows for a material tracking spreadsheet. Drop in a screenshot or PDF of the component boxes, Claude reads each component, supplier, material and color, and the page groups matching parts into tracker rows you copy into Excel or Google Sheets. Includes a shared supplier-to-PIC list, a localization list of materials with local options that flags matches, and a panel to choose, hide and reorder output columns. Also known as a BOM extractor or tech pack parser.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#e9eaec;--card:#fff;--ink:#111214;--mute:#5d6168;--line:#d3d5d9;--acc:#ff4f00;--gold:#f3c13a;--goldink:#111;--miss:#fff1e8}
+html,html[data-theme]{color-scheme:light!important;background:#e9eaec}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,sans-serif;overflow-x:clip}
+.scroll{overflow-x:auto}
+header{background:#fff;color:#111214;padding:18px 16px;border-bottom:1px solid var(--line)}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:16px}
+header .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;padding:0}
+h1{font-size:clamp(26px,4vw,40px);line-height:1.05;margin:0;font-weight:600}
+h1 span{color:var(--acc)}
+header p{margin:6px 0 0;color:var(--mute);font-size:15px}
+.meta{display:flex;gap:12px;flex-wrap:wrap}
+label.f{display:grid;gap:4px;font-size:13px;color:inherit}
+input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-height:44px;width:100%}
+header input{width:9em}
+input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button{font:inherit;font-size:15px;font-weight:500;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.go{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+button.x{min-height:36px;padding:0 10px;border:0;background:none;color:var(--mute);font-size:20px;line-height:1}
+main{padding-block:20px 48px;display:grid;gap:20px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px}
+h2{font-size:20px;margin:0 0 4px;font-weight:600}
+.sub{margin:0 0 14px;color:var(--mute);font-size:15px}
+.top{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.top{grid-template-columns:minmax(0,360px) minmax(0,1fr)}}
+#drop{border:2px dashed var(--line);border-radius:10px;padding:22px 14px;text-align:center;cursor:pointer;color:var(--mute)}
+#drop.over{border-color:var(--acc);color:var(--ink)}
+#drop b{display:block;color:var(--ink);font-size:17px;margin-bottom:4px}
+#thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin:12px 0}
+.th{position:relative;border:2px solid var(--line);border-radius:6px;overflow:hidden;background:#fff}
+.th.on{border-color:var(--acc)}
+.th img{display:block;width:100%;height:72px;object-fit:cover;object-position:top}
+.th label{display:flex;gap:6px;align-items:center;font-size:13px;padding:4px 6px;background:var(--card);color:var(--ink)}
+.th button{position:absolute;top:0;right:0;background:rgba(0,0,0,.6);color:#fff;min-height:28px;padding:0 8px;border:0;border-radius:0 0 0 6px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+#status{font-size:14px;color:var(--mute);margin:10px 0 0;min-height:1.5em}
+#status.err{color:var(--acc)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+#out th{background:var(--gold);color:var(--goldink);font-weight:600;white-space:nowrap}
+#out td{min-width:6em}
+#out td.c{min-width:11em}
+td.miss{background:var(--miss)}
+td.miss small{display:block;color:var(--acc);font-size:12px}
+.opts{display:flex;flex-wrap:wrap;gap:6px 18px;margin:12px 0;font-size:14px}
+.opts label{display:flex;gap:6px;align-items:center;min-height:32px}
+input[type=checkbox]{width:18px;height:18px;min-height:0;accent-color:var(--acc)}
+.ed td{padding:0}
+.ed input{border:0;border-radius:0;background:transparent;min-height:40px;font-size:14px;padding:6px 8px}
+.ed th{background:var(--bg);font-weight:500;white-space:nowrap;font-size:13px}
+.ed td:last-child{width:40px;text-align:center}
+.note{font-size:13px;color:var(--mute);margin:8px 0 0}
+.warn{background:var(--miss);border-left:3px solid var(--acc);padding:8px 12px;border-radius:4px;font-size:14px;margin:0 0 12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+details#colbox{border:1px solid var(--line);border-radius:8px;padding:0 12px;margin:0 0 14px}
+details#colbox[open]{padding-bottom:12px}
+#colbox summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;font-weight:500}
+#colsum{color:var(--mute);font-weight:400;font-size:14px}
+#cols{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:4px;max-width:460px}
+#cols li{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);padding:0 4px 0 8px;min-height:44px}
+#cols li.off{background:var(--bg);color:var(--mute)}
+#cols li.drag{opacity:.4}#cols li.tgt{border-color:var(--acc);box-shadow:0 -2px 0 var(--acc)}
+#cols .h{cursor:grab;color:var(--mute);user-select:none;padding:0 2px}
+#cols label{flex:1;display:flex;gap:8px;align-items:center;min-height:42px;cursor:pointer}
+#cols .n{color:var(--mute);font-size:12px;width:1.6em;text-align:right}
+#cols button{min-height:36px;min-width:36px;padding:0;border:0;background:none;color:var(--ink);font-size:16px}
+#cols button:disabled{opacity:.25}
+.store{font-size:13px;color:var(--mute);margin:-6px 0 12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.store button{min-height:36px;font-size:14px}
+.ed input:disabled{color:var(--ink);-webkit-text-fill-color:var(--ink)}
+.loc{background:#eaf0ff;border-left:3px solid #1d4ed8;padding:10px 12px;border-radius:4px;font-size:14px;margin:0 0 12px}
+.loc>div:first-child{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+.loc b.t{color:#1d4ed8;font-size:15px}
+.loc ul{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.loc li{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:#fff;border-radius:6px;padding:6px 6px 6px 10px}
+.loc li span{flex:1 1 280px}
+.loc li i{font-style:normal;color:var(--mute)}
+.loc button{min-height:36px;font-size:14px}
+.loc button.on{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+td.lc{background:#eaf0ff}
+td small.lt{display:block;color:#1d4ed8;font-size:12px}
+#tsv{width:100%;height:120px;font:13px ui-monospace,monospace;margin-top:10px;display:none}
+.cnt{color:var(--acc);font-weight:600}
+@media(max-width:600px){section{padding:14px}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div><h1>Tech pack <span>→</span> tracker</h1><p>Drop the BOM page, check the rows, paste into your sheet.</p></div>
+  <div class="meta">
+    <label class="f">Season<input id="season"></label>
+    <label class="f">Style<input id="style"></label>
+  </div>
+</div></header>
+
+<main class="wrap">
+<div class="top">
+  <section>
+    <h2>1. Tech pack</h2>
+    <p class="sub">A screenshot of the component boxes or the PDF. You can also paste a screenshot here with Ctrl+V.</p>
+    <div id="drop" tabindex="0" role="button"><b>Drop image or PDF</b>or click to choose</div>
+    <input type="file" id="file" accept="image/png,image/jpeg,image/webp,application/pdf" multiple hidden>
+    <div id="thumbs"></div>
+    <div class="row"><button class="go" id="read" disabled>Read components</button><button id="stop" hidden>Stop</button></div>
+    <p id="status"></p>
+    <p class="note">Best results: crop the screenshot to just the component boxes. PDFs also send their text to Claude, which helps with small print.</p>
+  </section>
+
+  <section>
+    <h2>2. Tracker rows</h2>
+    <p class="sub"><span class="cnt" id="n"></span> Parts with the same material, color and supplier are joined into one row.</p>
+    <div id="locbox"></div><div id="miss"></div>
+    <div class="scroll"><table id="out"></table></div>
+    <div class="opts">
+      <label><input type="checkbox" id="o_first"> Season &amp; Style on first row only</label>
+      <label><input type="checkbox" id="o_det"> Add detail lines to material</label>
+      <label><input type="checkbox" id="o_code"> Add material code</label>
+      <label><input type="checkbox" id="o_head"> Copy header row</label>
+    </div>
+    <details id="colbox"><summary>Columns <span id="colsum"></span></summary>
+      <p class="note" style="margin:4px 0 8px">Untick to leave a column out. Drag or use the arrows to match your sheet's order.</p>
+      <ol id="cols"></ol>
+      <button id="colreset">Reset to default</button>
+    </details>
+    <div class="row"><button class="go" id="copy">Copy rows</button><span id="copied" class="note" style="margin:0"></span></div>
+    <textarea id="tsv" readonly aria-label="Rows to copy"></textarea>
+  </section>
+</div>
+
+<section>
+  <h2>Components read from the tech pack</h2>
+  <p class="sub" id="compsub">Fix anything Claude misread here; the tracker rows update as you type.</p>
+  <div class="scroll"><table class="ed" id="comps"></table></div>
+  <div class="row" style="margin-top:10px"><button id="addc">Add component</button><button id="clear">Clear all</button></div>
+</section>
+
+<section>
+  <h2>Suppliers and PIC</h2>
+  <p class="sub">How a supplier is written in the tech pack, how you write it in the tracker, and who handles it.</p>
+  <p class="store" id="st_sup"></p>
+  <div class="scroll"><table class="ed" id="sups"></table></div>
+  <div class="row" style="margin-top:10px"><button id="add_sup">Add supplier</button></div>
+</section>
+
+<section>
+  <h2>Localization list</h2>
+  <p class="sub">Materials that have a local option. When a tech pack material contains all the keywords (and comes from the current supplier, if you fill it in), the tracker rows flag it.</p>
+  <p class="store" id="st_loc"></p>
+  <div class="scroll"><table class="ed" id="locs"></table></div>
+  <div class="row" style="margin-top:10px"><button id="add_loc">Add material</button></div>
+  <p class="note">Keywords: words separated by spaces, e.g. <b>NB GREEN R100 P601WKR</b>. Spacing and dashes don't matter, so R100 also matches R-100.</p>
+</section>
+
+</main>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const get=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}};
+const put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+
+const F=['no','component','supplier','material','details','code','color','colorCode'];
+const FL=['No','Component','Supplier (tech pack)','Material','Detail lines','Material code','Color','Color code'];
+const c=(no,component,supplier,material,details,code,color,colorCode)=>({no,component,supplier,material,details,code,color,colorCode});
+const DEF_SUP=[];
+const first=i=>!S.opts.first||i===0;
+const uniq=a=>[...new Set(a.filter(Boolean))].join(', ');
+const COLS=[
+ {id:'season',label:'Season',get:(g,i)=>first(i)?S.season:''},
+ {id:'style',label:'Style',get:(g,i)=>first(i)?S.style:''},
+ {id:'material',label:'MATERIAL',get:g=>g.on?both(g.mat,g.loc.to):g.mat,w:1,lc:1},
+ {id:'color',label:'COLOR',get:g=>g.col,w:1},
+ {id:'component',label:'COMPONENT',get:g=>g.comps.join(', '),w:1},
+ {id:'supplier',label:'SUPPLIER',get:g=>{const b=g.sup?g.sup.tracker:g.raw;return g.on?both(b,locSup(g.loc).name):b},miss:1,lc:1},
+ {id:'pic',label:'PIC',get:g=>{const b=g.sup?g.sup.pic:'';return g.on?both(b,locSup(g.loc).pic):b},miss:1,lc:1},
+ {id:'no',label:'NO',get:g=>g.nos.join(', '),def:0},
+ {id:'code',label:'MATERIAL CODE',get:g=>uniq(g.codes),def:0},
+ {id:'colorcode',label:'COLOR CODE',get:g=>g.cc,def:0},
+ {id:'packsup',label:'SUPPLIER (TECH PACK)',get:g=>g.raw,def:0}];
+const CM=Object.fromEntries(COLS.map(c=>[c.id,c]));
+const defCols=()=>COLS.map(c=>({id:c.id,on:c.def!==0}));
+const fixCols=a=>{const ok=(Array.isArray(a)?a:[]).filter(x=>x&&CM[x.id]);const seen=new Set(ok.map(x=>x.id));return ok.map(x=>({id:x.id,on:!!x.on})).concat(defCols().filter(x=>!seen.has(x.id)).map(x=>({...x,on:false})))};
+let cols=get('tp2t.cols.v1')?fixCols(get('tp2t.cols.v1')):defCols();
+const active=()=>cols.filter(x=>x.on).map(x=>CM[x.id]);
+const saveCols=()=>put('tp2t.cols.v1',cols);
+
+const LISTS={
+ sup:{col:'suppliers',ls:'tp2t.sup.v2',el:'#sups',st:'#st_sup',def:DEF_SUP,what:'supplier',
+  fields:[['pack','In tech pack','12em'],['tracker','In tracker','12em'],['pic','PIC','10em']]},
+ loc:{col:'localize',ls:'tp2t.loc.v2',el:'#locs',st:'#st_loc',def:[],what:'material',
+  fields:[['match','Material keywords','15em'],['from','Current supplier (optional)','10em'],['to','Local material','15em'],['toSup','Local supplier','10em'],['note','Status / note','10em']]}
+};
+const data={},mode={},ro={},timers={},chain={};
+let DB=null;
+const clean=(k,x,i)=>{const r={id:String(x.id||('l'+i)),t:+x.t||i};for(const [f] of LISTS[k].fields)r[f]=String(x[f]??'');return r};
+for(const k in LISTS){data[k]=(get(LISTS[k].ls)||LISTS[k].def).map((x,i)=>clean(k,x,i));mode[k]='local'}
+const sup=()=>data.sup;
+let S={season:'',style:'',comps:[],sample:false,locOn:{},opts:{ss:true,first:true,det:true,code:false,head:false},...(get('tp2t.opts.v1')?{opts:get('tp2t.opts.v1')}:{})};
+let files=[],ctl=null;
+const sampleP=(window.claude?.use?window.claude.use('sample'):Promise.resolve(null)).catch(()=>null);
+
+const findSup=n=>{const k=norm(n);if(!k)return null;
+  const L=data.sup;return L.find(s=>norm(s.pack)===k)||L.find(s=>norm(s.tracker)===k)||L.find(s=>{const p=norm(s.pack);return p&&(k.startsWith(p)||p.startsWith(k))})};
+
+function groups(){
+  const o=S.opts,m=new Map();
+  for(const x of S.comps){
+    if(!x.component&&!x.material)continue;
+    let mat=[x.material,o.det?x.details:'',o.code?x.code:''].filter(Boolean).join(' ').trim();
+    const col=[x.color,x.colorCode].filter(Boolean).join(' / ');
+    const s=findSup(x.supplier);
+    const key=[norm(mat),norm(col),s?s.tracker:norm(x.supplier)].join('|');
+    if(!m.has(key))m.set(key,{key,mat,col,cc:x.colorCode,comps:[],nos:[],codes:[],sup:s,raw:x.supplier,text:[x.material,x.details,x.code].join(' ')});
+    const g=m.get(key);if(x.component)g.comps.push(x.component.trim());if(x.no)g.nos.push(x.no.trim());g.codes.push(x.code);
+  }
+  const gs=[...m.values()];
+  for(const g of gs){g.loc=locFor(g);g.on=!!(g.loc&&S.locOn?.[g.key])}
+  return gs;
+}
+const toks=v=>String(v||'').split(/[\s,;]+/).map(norm).filter(Boolean);
+function locFor(g){
+  const txt=norm(g.text);
+  return data.loc.find(e=>{
+    const t=toks(e.match);if(!t.length||!(e.to||e.toSup)||!t.every(x=>txt.includes(x)))return false;
+    const f=norm(e.from);if(!f)return true;
+    return [norm(g.sup?.tracker),norm(g.sup?.pack),norm(g.raw)].some(v=>v&&(v.startsWith(f)||f.startsWith(v)));
+  })||null;
+}
+const locSup=e=>{const s=findSup(e.toSup);return{name:s?s.tracker:e.toSup,pic:s?s.pic:''}};
+const both=(a,b)=>b&&norm(b)!==norm(a)?(a?a+' >> '+b:b):a;
+function rows(){
+  const a=active();
+  return groups().map((g,i)=>a.map(c=>c.get(g,i)));
+}
+
+function drawOut(){
+  const gs=groups(),a=active();
+  $('#out').innerHTML=a.length?'<thead><tr>'+a.map(c=>`<th>${esc(c.label)}</th>`).join('')+'</tr></thead><tbody>'+
+    rows().map((r,i)=>'<tr>'+r.map((v,j)=>{
+      const c=a[j],g=gs[i],miss=!g.sup&&c.miss&&!g.on,lc=g.on&&c.lc;
+      const tag=g.loc&&!g.on&&c.id==='material'?`<small class="lt">Local option: ${esc(g.loc.to||g.loc.toSup)}</small>`:'';
+      return `<td class="${c.w?'c':''}${miss?' miss':''}${lc?' lc':''}">${esc(v)}${tag}${miss&&c.id==='supplier'?'<small>not in supplier list</small>':''}</td>`}).join('')+'</tr>').join('')+(gs.length?'':`<tr><td colspan="${a.length}" style="color:var(--mute);padding:14px">No rows yet. Drop a tech pack on the left and press Read components.</td></tr>`)+'</tbody>'
+    :'<tbody><tr><td>All columns are switched off. Open Columns below to turn some on.</td></tr></tbody>';
+  const n=gs.length;
+  $('#n').textContent=`${S.comps.length} components → ${n} row${n===1?'':'s'}.`;
+  const lg=gs.filter(g=>g.loc);
+  $('#locbox').innerHTML=lg.length?`<div class="loc"><div><b class="t">${lg.length} material${lg.length>1?'s':''} can be localized</b>${lg.length>1?`<button id="locall">${lg.every(g=>g.on)?'Undo all':'Apply all'}</button>`:''}</div><ul>`+
+    lg.map(g=>`<li><span><b>${esc(g.mat)}</b> <i>· ${esc(g.comps.join(', '))} · ${esc(g.sup?g.sup.tracker:g.raw)}</i><br>→ ${esc(g.loc.to||'(same material)')} <i>· ${esc(locSup(g.loc).name||'no local supplier given')}${g.loc.note?' · '+esc(g.loc.note):''}</i></span><button data-lk="${esc(g.key)}" class="${g.on?'on':''}">${g.on?'Applied ✓':'Apply to row'}</button></li>`).join('')+
+    '</ul><p class="note">Applying writes it the tracker way: <b>OLD &gt;&gt; NEW</b> in Material, Supplier and PIC.</p></div>':'';
+  const unk=[...new Set(gs.filter(g=>!g.sup&&g.raw).map(g=>g.raw.trim()))];
+  $('#miss').innerHTML=unk.length?`<div class="warn"><span>Not in your supplier list: <b>${esc(unk.join(', '))}</b></span><button id="addmiss">Add to list</button></div>`:'';
+  if(unk.length)$('#addmiss').onclick=()=>{let first;unk.forEach(p=>{const r=addRow('sup',{pack:p,tracker:p,pic:''});first??=r});drawOut();
+    $(`#sups input[data-id="${first?.id}"][data-f="pic"]`)?.focus()};
+  $('#tsv').style.display='none';
+}
+
+function drawComps(){
+  $('#compsub').textContent=S.sample?'Sample: the tech pack in your screenshot. Drop your own file to replace it. Fix anything here; the tracker rows update as you type.':'Fix anything Claude misread here; the tracker rows update as you type.';
+  $('#comps').innerHTML='<thead><tr>'+FL.map(h=>`<th>${h}</th>`).join('')+'<th></th></tr></thead><tbody>'+
+    S.comps.map((x,i)=>'<tr>'+F.map(f=>`<td><input data-i="${i}" data-f="${f}" value="${esc(x[f])}" aria-label="${f} ${i+1}" style="width:${f==='no'?'4.5em':f==='material'||f==='details'?'16em':'10em'}"></td>`).join('')+
+    `<td><button class="x" data-del="${i}" aria-label="Remove row">×</button></td></tr>`).join('')+(S.comps.length?'':`<tr><td colspan="${F.length+1}" style="color:var(--mute);padding:14px 8px">Nothing read yet.</td></tr>`)+'</tbody>';
+}
+/* shared lists: suppliers + localization */
+function drawList(k){
+  const D=LISTS[k],tb=$(D.el),act=document.activeElement,rows=data[k];
+  const ids=rows.map(r=>r.id).join('|');
+  if(tb.dataset.ids===ids&&tb.dataset.ro===String(!!ro[k])){ // patch in place, never touch the focused field
+    tb.querySelectorAll('input[data-id]').forEach(inp=>{if(inp===act)return;const r=rows.find(x=>x.id===inp.dataset.id);if(r&&inp.value!==r[inp.dataset.f])inp.value=r[inp.dataset.f]});
+  }else{
+    const fid=act?.closest?.(D.el)?[act.dataset.id,act.dataset.f,act.selectionStart]:null;
+    const dis=ro[k]?' disabled':'';
+    tb.innerHTML='<thead><tr>'+D.fields.map(f=>`<th>${f[1]}</th>`).join('')+'<th></th></tr></thead><tbody>'+
+      (rows.length?rows.map(r=>'<tr>'+D.fields.map(([f,l,w])=>`<td><input data-k="${k}" data-id="${esc(r.id)}" data-f="${f}" value="${esc(r[f])}" aria-label="${esc(l)}" style="width:${w}"${dis}></td>`).join('')+
+      `<td>${ro[k]?'':`<button class="x" data-k="${k}" data-del="${esc(r.id)}" aria-label="Remove ${D.what}">×</button>`}</td></tr>`).join('')
+      :`<tr><td colspan="${D.fields.length+1}" style="padding:10px">No ${D.what}s yet.</td></tr>`)+'</tbody>';
+    tb.dataset.ids=ids;tb.dataset.ro=String(!!ro[k]);
+    if(fid){const e=tb.querySelector(`input[data-id="${CSS.escape(fid[0]||'')}"][data-f="${fid[1]}"]`);if(e){e.focus();try{e.setSelectionRange(fid[2],fid[2])}catch{}}}
+  }
+  $('#add_'+k).hidden=!!ro[k];
+}
+function storeNote(k,extra){
+  const m={local:'Saved in this browser only.',loading:'Loading the shared list…',db:'Shared: everyone who can open this page sees the same list.',slow:"The shared list can't be reached yet; showing this browser's copy.",ro:'Shared list. You can view it but not change it.'};
+  const el=$(LISTS[k].st);el.textContent=m[mode[k]]||'';if(extra)el.append(extra);
+}
+const pend={};
+function saveRow(k,r,now){
+  if(!DB||mode[k]==='local'||mode[k]==='slow'){put(LISTS[k].ls,data[k]);return}
+  const key=k+r.id;clearTimeout(pend[key]);
+  const go=()=>{delete pend[key];const body=clean(k,r,0);delete body.id;
+    chain[key]=(chain[key]||Promise.resolve()).then(()=>DB.collection(LISTS[k].col).doc(r.id).set(body)).catch(e=>{if(e?.code==='invalid_argument'){ro[k]=true;mode[k]='ro';storeNote(k);drawList(k)}else storeNote(k,document.createTextNode(' Last change was not saved; try again.'))})};
+  now?go():pend[key]=setTimeout(go,500);
+}
+function addRow(k,vals){
+  const id=DB&&mode[k]==='db'?DB.collection(LISTS[k].col).doc().id:'l'+Date.now()+Math.random().toString(36).slice(2,6);
+  const r=clean(k,{...vals,id,t:Date.now()},0);data[k].push(r);saveRow(k,r,true);drawList(k);return r;
+}
+function delRow(k,id){
+  data[k]=data[k].filter(r=>r.id!==id);clearTimeout(pend[k+id]);delete pend[k+id];
+  if(DB&&mode[k]==='db')DB.collection(LISTS[k].col).doc(id).delete().catch(()=>{});else put(LISTS[k].ls,data[k]);
+  drawList(k);drawOut();
+}
+for(const k in LISTS){
+  const tb=$(LISTS[k].el);
+  tb.addEventListener('input',e=>{const t=e.target;if(!t.dataset.f)return;const r=data[k].find(x=>x.id===t.dataset.id);if(!r)return;r[t.dataset.f]=t.value;saveRow(k,r);drawOut()});
+  tb.addEventListener('click',e=>{const d=e.target.dataset.del;if(d!=null)delRow(k,d)});
+  $('#add_'+k).onclick=()=>{const r=addRow(k,{});$(`${LISTS[k].el} input[data-id="${r.id}"]`)?.focus()};
+}
+function connect(db){
+  DB=db;
+  for(const k in LISTS){
+    const D=LISTS[k];mode[k]='loading';storeNote(k);
+    timers[k]=setTimeout(()=>{if(mode[k]==='loading'){mode[k]='slow';storeNote(k)}},10000);
+    db.collection(D.col).onSnapshot(snap=>{
+      if(snap.metadata.fromCache&&snap.empty)return;
+      const local=Object.fromEntries(data[k].map(r=>[r.id,r]));
+      data[k]=snap.docs.map(d=>pend[k+d.id]&&local[d.id]?local[d.id]:clean(k,{...d.data(),id:d.id},0)).sort((a,b)=>a.t-b.t);
+      if(!snap.metadata.fromCache){clearTimeout(timers[k]);if(mode[k]!=='ro')mode[k]='db';
+        // offer this browser's own entries that the shared list lacks
+        const mine=get(D.ls)||[],key=k==='sup'?'pack':'match',have=new Set(data[k].map(r=>norm(r[key])));
+        const extra=mine.filter(x=>norm(x[key])&&!have.has(norm(x[key])));
+        let b=null;if(extra.length&&mode[k]==='db'){b=document.createElement('button');b.textContent=`Add ${extra.length} ${D.what}${extra.length>1?'s':''} saved in this browser`;
+          b.onclick=()=>{extra.forEach(x=>addRow(k,x));try{localStorage.removeItem(D.ls)}catch{};storeNote(k);drawOut()}}
+        storeNote(k,b);
+      }
+      drawList(k);drawOut();
+    },err=>{clearTimeout(timers[k]);mode[k]=data[k].length?'slow':'local';storeNote(k)});
+  }
+}
+
+function drawOpts(){for(const k in S.opts){const e=$('#o_'+k);if(e)e.checked=!!S.opts[k]}$('#o_first').disabled=!cols.some(x=>x.on&&(x.id==='season'||x.id==='style'))}
+function drawCols(){
+  const n=cols.length;
+  $('#colsum').textContent=`${cols.filter(x=>x.on).length} of ${n} on`;
+  $('#cols').innerHTML=cols.map((x,i)=>`<li draggable="true" data-c="${i}" class="${x.on?'':'off'}"><span class="h" aria-hidden="true">⠿</span><span class="n">${x.on?cols.slice(0,i+1).filter(y=>y.on).length:''}</span><label><input type="checkbox" data-on="${i}"${x.on?' checked':''}>${esc(CM[x.id].label)}</label><button data-up="${i}" aria-label="Move ${esc(CM[x.id].label)} up"${i?'':' disabled'}>↑</button><button data-dn="${i}" aria-label="Move ${esc(CM[x.id].label)} down"${i<n-1?'':' disabled'}>↓</button></li>`).join('');
+}
+const moveCol=(from,to)=>{if(to<0||to>=cols.length||from===to)return;const [x]=cols.splice(from,1);cols.splice(to,0,x);saveCols();drawCols();drawOpts();drawOut()};
+{
+  const L=$('#cols');let dragI=null;
+  L.addEventListener('change',e=>{const i=e.target.dataset.on;if(i!=null){cols[+i].on=e.target.checked;saveCols();drawCols();drawOpts();drawOut()}});
+  L.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const u=b.dataset.up,d=b.dataset.dn;
+    if(u!=null){moveCol(+u,+u-1);L.querySelector(`[data-up="${+u-1}"]`)?.focus()}
+    if(d!=null){moveCol(+d,+d+1);L.querySelector(`[data-dn="${+d+1}"]`)?.focus()}});
+  L.addEventListener('dragstart',e=>{const li=e.target.closest('li');if(!li)return;dragI=+li.dataset.c;li.classList.add('drag');e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(dragI))});
+  L.addEventListener('dragover',e=>{const li=e.target.closest('li');if(dragI==null||!li)return;e.preventDefault();L.querySelectorAll('.tgt').forEach(x=>x.classList.remove('tgt'));li.classList.add('tgt')});
+  L.addEventListener('dragend',()=>{dragI=null;drawCols()});
+  L.addEventListener('drop',e=>{const li=e.target.closest('li');if(dragI==null||!li)return;e.preventDefault();const f=dragI;dragI=null;moveCol(f,+li.dataset.c);drawCols()});
+  $('#colreset').onclick=()=>{cols=defCols();saveCols();drawCols();drawOpts();drawOut()};
+}
+function drawAll(){$('#season').value=S.season;$('#style').value=S.style;drawCols();drawOpts();drawComps();for(const k in LISTS){drawList(k);storeNote(k)}drawOut()}
+
+/* edits */
+$('#season').oninput=e=>{S.season=e.target.value;drawOut()};
+$('#style').oninput=e=>{S.style=e.target.value;drawOut()};
+for(const k of['first','det','code','head'])$('#o_'+k).onchange=e=>{S.opts[k]=e.target.checked;put('tp2t.opts.v1',S.opts);drawOpts();drawOut()};
+$('#comps').addEventListener('input',e=>{const t=e.target;if(t.dataset.f){S.comps[+t.dataset.i][t.dataset.f]=t.value;drawOut()}});
+$('#comps').addEventListener('click',e=>{const d=e.target.dataset.del;if(d!=null){S.comps.splice(+d,1);drawComps();drawOut()}});
+$('#addc').onclick=()=>{S.comps.push(c('','','','','','','',''));drawComps();drawOut();$('#comps').querySelector('tbody tr:last-child input')?.focus()};
+$('#clear').onclick=()=>{S.comps=[];S.sample=false;drawComps();drawOut()};
+
+$('#locbox').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;S.locOn||={};
+  if(b.id==='locall'){const lg=groups().filter(g=>g.loc),all=lg.every(g=>g.on);lg.forEach(g=>S.locOn[g.key]=!all)}
+  else if(b.dataset.lk!=null)S.locOn[b.dataset.lk]=!S.locOn[b.dataset.lk];
+  drawOut();
+});
+
+/* copy */
+const cell=v=>/[\t\n"]/.test(v)?'"'+String(v).replace(/"/g,'""')+'"':String(v);
+$('#copy').onclick=async()=>{
+  const head=active().map(c=>c.label),rs=rows();
+  const t=(S.opts.head?[head]:[]).concat(rs).map(r=>r.map(cell).join('\t')).join('\n');
+  try{await navigator.clipboard.writeText(t);$('#copied').textContent=`Copied ${rs.length} rows. Click the first cell in your sheet and paste.`}
+  catch{const a=$('#tsv');a.value=t;a.style.display='block';a.focus();a.select();$('#copied').textContent='Press Ctrl+C to copy the selected text.'}
+};
+
+/* files */
+const status=(t,err)=>{const s=$('#status');s.textContent=t;s.className=err?'err':''};
+function drawThumbs(){
+  $('#thumbs').innerHTML=files.map((f,i)=>`<div class="th${f.on?' on':''}"><img src="${f.url}" alt=""><label><input type="checkbox" data-t="${i}"${f.on?' checked':''}>${esc(f.name)}</label><button data-tdel="${i}" aria-label="Remove">×</button></div>`).join('');
+  $('#read').disabled=!files.some(f=>f.on);
+}
+$('#thumbs').addEventListener('change',e=>{const i=e.target.dataset.t;if(i!=null){files[+i].on=e.target.checked;drawThumbs()}});
+$('#thumbs').addEventListener('click',e=>{const i=e.target.dataset.tdel;if(i!=null){URL.revokeObjectURL(files[+i].url);files.splice(+i,1);drawThumbs()}});
+
+let pdfP;
+function pdfjs(){
+  return pdfP||=new Promise((res,rej)=>{
+    const base='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+    const add=(src,next)=>{const s=document.createElement('script');s.src=base+src;s.onload=next;s.onerror=()=>{pdfP=null;rej(new Error('PDF reader did not load'))};document.head.append(s)};
+    add('pdf.worker.min.js',()=>add('pdf.min.js',()=>{window.pdfjsLib.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.js';res(window.pdfjsLib)}));
+  });
+}
+async function addPdf(file){
+  status(`Opening ${file.name}…`);
+  const lib=await pdfjs();
+  const pdf=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+  const n=Math.min(pdf.numPages,20),got=[];
+  for(let i=1;i<=n;i++){
+    status(`Rendering ${file.name}: page ${i} of ${n}`);
+    const page=await pdf.getPage(i),v1=page.getViewport({scale:1});
+    const vp=page.getViewport({scale:Math.min(3,2400/Math.max(v1.width,v1.height))});
+    const cv=document.createElement('canvas');cv.width=Math.ceil(vp.width);cv.height=Math.ceil(vp.height);
+    const cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);
+    await page.render({canvasContext:cx,viewport:vp}).promise;
+    const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',.92));
+    const tc=await page.getTextContent();
+    const text=tc.items.map(t=>t.str+(t.hasEOL?'\n':' ')).join('');
+    got.push({name:`${file.name.replace(/\.pdf$/i,'')} p${i}`,blob,url:URL.createObjectURL(blob),text,on:false});
+  }
+  const bom=got.filter(g=>/\b(TIP|VAMP|SADDLE|FOXING|LACE|TONGUE)\b/i.test(g.text));
+  (bom.length?bom:got.slice(0,1)).forEach(g=>g.on=true);
+  files.push(...got);
+  status(`${file.name}: ${got.length} page${got.length>1?'s':''}, ${bom.length||1} picked. Tick the pages that show the component boxes.`);
+}
+async function addFiles(list){
+  for(const f of list){
+    try{
+      if(f.type==='application/pdf'||/\.pdf$/i.test(f.name))await addPdf(f);
+      else if(/^image\/(png|jpeg|webp|gif)$/.test(f.type)){files.push({name:f.name&&f.name!=='image.png'?f.name:'Screenshot',blob:f,url:URL.createObjectURL(f),text:'',on:true});status('Ready. Press Read components.')}
+      else status(`${f.name} isn't an image or PDF.`,true);
+    }catch(e){status(`Couldn't open ${f.name}: ${e.message||e}`,true)}
+    drawThumbs();
+  }
+}
+const drop=$('#drop'),fi=$('#file');
+drop.onclick=()=>fi.click();
+drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fi.click()}};
+fi.onchange=()=>{addFiles([...fi.files]);fi.value=''};
+for(const t of['dragenter','dragover'])drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('over')});
+for(const t of['dragleave','drop'])drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over')});
+drop.addEventListener('drop',e=>addFiles([...e.dataTransfer.files]));
+document.addEventListener('paste',e=>{const fs=[...(e.clipboardData?.files||[])];if(fs.length&&!(e.target.matches&&e.target.matches('input,textarea'))){e.preventDefault();addFiles(fs)}});
+
+/* read with Claude */
+const PROMPT=`You are reading the bill of materials (BOM) of a footwear tech pack. It is a grid of component boxes. Each box has:
+- a number and component name in the title, e.g. "010 TIP", "070 LACE KEEPER"
+- the supplier on the first line inside, e.g. "TONG HONG", "SAN FANG", "LONG JOHN"
+- material description lines, e.g. "SPLIT SUEDE 1.2-1.4MM", "NB GREEN-R100 1.2MM"
+- sometimes a material code, e.g. "LEA-003410", "LW-10962757", "SYN-12959353", "Flex: KNT-100060284" (give just KNT-100060284)
+- a color bar at the bottom with the color name and color code, e.g. "UNIFORM GREEN" and "043-61-08", or "NO DYE"
+
+Extract every component box. Reply with only a JSON array, one object per box, in number order:
+[{"no":"010","component":"TIP","supplier":"TONG HONG","material":"SPLIT SUEDE 1.2-1.4MM","details":"","code":"LEA-003410","color":"UNIFORM GREEN","colorCode":"043-61-08"}]
+
+Rules:
+- "material" is the main material line. "details" holds the other useful spec lines joined with spaces (finish, emboss, backer, width), but not codes, legacy numbers, or country lists like (CN/IN/TW/VN).
+- Copy text exactly as printed, in capitals. Use "" for anything missing. Do not invent values.
+- Ignore headers, sketches, color-way legends and empty boxes.`;
+$('#stop').onclick=()=>ctl?.abort();
+$('#read').onclick=async()=>{
+  const sample=await sampleP;
+  if(!sample){status('Reading needs Claude. Open this page inside Claude to use it; you can still type components below.',true);return}
+  const lim=await sample.limits().catch(()=>null);
+  if(!lim?.images){status('This view cannot send images to Claude.',true);return}
+  const on=files.filter(f=>f.on),imgs=on.slice(0,lim.images.maxCount).map(f=>f.blob);
+  const text=on.map(f=>f.text).filter(t=>t.trim()).join('\n---\n').slice(0,60000);
+  const input=PROMPT+(text?`\n\nText layer of the same pages (use it to read small print exactly; the images show which text belongs to which box):\n${text}`:'');
+  ctl=new AbortController();
+  $('#read').disabled=true;$('#stop').hidden=false;
+  status(`Reading ${imgs.length} image${imgs.length>1?'s':''}… usually 20–60 seconds.`+(on.length>imgs.length?` (Only the first ${imgs.length} are sent.)`:''));
+  try{
+    const data=await sample.json(input,{images:imgs,signal:ctl.signal});
+    const arr=(Array.isArray(data)?data:data?.components||[]).filter(x=>x&&typeof x==='object');
+    if(!arr.length)throw{code:'empty'};
+    S.comps=arr.map(x=>Object.fromEntries(F.map(f=>[f,String(x[f]??'').trim()])));S.locOn={};
+    S.sample=false;drawComps();drawOut();
+    const nl=groups().filter(g=>g.loc).length;status(`Read ${arr.length} components.${nl?` ${nl} material${nl>1?'s':''} can be localized (see the blue box).`:''} Check them below, then copy the rows.`);
+  }catch(e){
+    const m={cancelled:'Stopped.',not_granted:'Claude was not allowed for this page.',rate_limited:'Too many requests just now. Try again in a minute.',invalid_json:'Claude answered in an unexpected format. Try again, or crop the image to the component boxes.',image_rejected:'That image could not be used. Try a PNG or JPEG screenshot.',refused:'Claude could not read this file.',empty:'No component boxes found. Make sure the BOM page is ticked.'};
+    status(m[e?.code]||'Something went wrong. Try again.',e?.code!=='cancelled');
+  }finally{$('#read').disabled=!files.some(f=>f.on);$('#stop').hidden=true;ctl=null}
+};
+
+/* keep work across page updates */
+const start=d=>{if(d&&Array.isArray(d.comps)&&!d.sample)S={...S,...d,opts:{...S.opts,...(d.opts||{})}};drawAll()};
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>S);
+hot?.ready?hot.ready(start):start(hot?.data??{});
+(window.claude?.use?window.claude.use('db'):Promise.resolve(null)).catch(()=>null).then(db=>{if(db)connect(db);else for(const k in LISTS){mode[k]='local';storeNote(k)}});
+sampleP.then(s=>{if(!s)status('Open this page in Claude to read tech packs automatically. Editing and copying work anywhere.')});
+}
+</script>
+</body>
+</html>
