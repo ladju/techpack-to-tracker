@@ -8,8 +8,9 @@
     'PAGE', 'OF', 'DATE', 'REV', 'VERSION', 'SIZE', 'QTY', 'TOTAL'
   ]);
 
+  const MATERIAL_ONLY_START = /^(?:SPLIT\s+SUEDE|FULL\s*GRAIN|NUBUCK|SUEDE|MESH|FOAM|EVA|TPU|RUBBER|CANVAS|JERSEY|TRICOT|SCREENPRINT|EMBROIDERY|HEAT\s*TRANSFER|NO\s*SEW)\b/i;
   const MATERIAL_HINTS = /\b(MM|GSM|OZ|YD|SUEDE|LEATHER|MESH|FOAM|EVA|TPU|RUBBER|NYLON|POLY|POLYESTER|CANVAS|JERSEY|TRICOT|SYNTHETIC|TEXTILE|WEBBING|LACE|EYELET|THREAD|ADHESIVE|BACKER|LINING|INNERSOLE|OUTSOLE|MIDSOLE|COUNTER|BOX\s*TOE|MICROFIBER|NUBUCK|SPLIT|FULL\s*GRAIN|KNIT)\b/i;
-  const COUNTRY_LIST_RE = /^\([A-Z]{2}(?:\/[A-Z]{2})+\)$/;
+  const COUNTRY_LIST_RE = /\([A-Z]{2}(?:\/[A-Z]{2})+\)/g;
   const LEGACY_RE = /^(?:LEGACY|OLD\s*CODE|REF)\s*[:#]?\s*[A-Z0-9-]+$/i;
   const MAT_CODE_RE = /(?:FLEX\s*:\s*|MAT(?:ERIAL)?\s*CODE\s*[:#]?\s*)?\b([A-Z]{2,5}-\d{4,10})\b/i;
   const COLOR_CODE_RE = /\b(\d{2,4}-\d{2,4}-\d{2,4})\b/;
@@ -26,7 +27,7 @@
 
   function isHeaderCandidate(text) {
     const t = cleanText(text);
-    const m = t.match(/^(\d{2,4})\s+([A-Z][A-Z0-9\s\/\-\(\)&\.']{1,45})$/);
+    const m = t.match(/^(\d{2,4})\s+([A-Z][A-Za-z0-9\s\/\-\(\)&\.+'"]{1,50})$/);
     if (!m) return null;
     const no = m[1];
     const comp = cleanText(m[2]);
@@ -143,11 +144,20 @@
     });
   }
 
+  function cleanSupplier(s) {
+    return cleanText(
+      String(s || '')
+        .replace(COUNTRY_LIST_RE, '')
+        .replace(/\s*\/\s*$/, '')
+        .replace(/\s+\d+(?:\.\d+)?(?:\s*-\s*\d+(?:\.\d+)?)?\s*MM$/i, '')
+    ).toUpperCase();
+  }
+
   function parseBoxLines(rawLines, header, knownSuppliers) {
     const lines = rawLines
-      .map(cleanText)
+      .map(l => cleanText(String(l || '').replace(COUNTRY_LIST_RE, '')))
       .filter(Boolean)
-      .filter(l => !COUNTRY_LIST_RE.test(l) && !LEGACY_RE.test(l) && !/^[-_=]+$/.test(l));
+      .filter(l => !LEGACY_RE.test(l) && !/^[-_=]+$/.test(l));
 
     let code = '';
     const afterCode = [];
@@ -172,7 +182,14 @@
       const ccMatch = last.match(COLOR_CODE_RE) || last.match(PANTONE_RE);
       if (ccMatch) {
         colorCode = ccMatch[1].toUpperCase();
-        const remColor = cleanText(last.replace(ccMatch[0], '').replace(/[\/|]+$/, '').replace(/^[\/|]+/, ''));
+        const remColor = cleanText(
+          last
+            .replace(ccMatch[0], '')
+            .replace(/\b(?:COLORO|COLOR\s*CODE|COLOR)\s*:\s*/gi, '')
+            .replace(/\(\s*[A-Z]{1,3}\s*\)/gi, '')
+            .replace(/[\/|:]+$/, '')
+            .replace(/^[\/|:]+/, '')
+        );
         body.pop();
         if (remColor) {
           color = remColor.toUpperCase();
@@ -200,11 +217,11 @@
     if (body.length) {
       const knownIdx = body.findIndex(l => matchKnownSupplier(l, knownSuppliers));
       if (knownIdx === 0) {
-        supplier = body.shift().toUpperCase();
+        supplier = cleanSupplier(body.shift());
       } else if (knownIdx > 0 && knownIdx <= 1) {
-        supplier = body.splice(knownIdx, 1)[0].toUpperCase();
-      } else if (!MATERIAL_HINTS.test(body[0]) && body.length >= 2) {
-        supplier = body.shift().toUpperCase();
+        supplier = cleanSupplier(body.splice(knownIdx, 1)[0]);
+      } else if (body.length >= 2 && !MATERIAL_ONLY_START.test(body[0])) {
+        supplier = cleanSupplier(body.shift());
       }
     }
 

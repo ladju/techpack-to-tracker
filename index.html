@@ -476,13 +476,15 @@ function loadTesseract(){
 }
 async function prepareOcrCanvas(blob){
   const bm=await createImageBitmap(blob);
-  const scale=bm.width<1400?Math.min(2.5,1800/bm.width):1;
+  const scale=bm.width<2400?Math.min(2.5,3200/bm.width):1;
   const cv=document.createElement('canvas');
   cv.width=Math.round(bm.width*scale);
   cv.height=Math.round(bm.height*scale);
   const cx=cv.getContext('2d');
   cx.fillStyle='#fff';
   cx.fillRect(0,0,cv.width,cv.height);
+  cx.imageSmoothingEnabled=true;
+  cx.imageSmoothingQuality='high';
   cx.drawImage(bm,0,0,cv.width,cv.height);
   return cv;
 }

@@ -1,4 +1,4 @@
-const CACHE = 'tp2t-offline-v2';
+const CACHE = 'tp2t-offline-v3';
 const ASSETS = [
   './',
   './index.html',
