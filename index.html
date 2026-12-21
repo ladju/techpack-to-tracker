@@ -488,29 +488,163 @@ async function prepareOcrCanvas(blob){
   cx.drawImage(bm,0,0,cv.width,cv.height);
   return cv;
 }
-async function ocrPageItems(blob,signal,onProg){
+
+function detectGridBoxes(bm){
+  const W=bm.width,H=bm.height;
+  if(W<200||H<80)return[];
+  const cv=document.createElement('canvas');cv.width=W;cv.height=H;
+  const cx=cv.getContext('2d');cx.drawImage(bm,0,0);
+  const d=cx.getImageData(0,0,W,H).data;
+  const lum=new Uint8Array(W*H);
+  for(let i=0,p=0;i<lum.length;i++,p+=4)lum[i]=(d[p]*77+d[p+1]*150+d[p+2]*29)>>8;
+
+  // Vertical border lines
+  const vLines=[];
+  for(let x=0;x<W;x++){
+    let cnt=0;
+    for(let y=0;y<H;y++)if(lum[y*W+x]<238)cnt++;
+    if(cnt>=H*0.70)vLines.push(x);
+  }
+  const vClusters=[];
+  for(const x of vLines){
+    if(!vClusters.length||x-vClusters[vClusters.length-1].at(-1)>8)vClusters.push([x]);
+    else vClusters[vClusters.length-1].push(x);
+  }
+  const xs=vClusters.map(c=>Math.round((c[0]+c[c.length-1])/2));
+  const cols=[];
+  for(let i=0;i<xs.length-1;i++){
+    if(xs[i+1]-xs[i]>=60)cols.push({left:xs[i],right:xs[i+1]});
+  }
+  if(cols.length<2)return[];
+
+  // Horizontal separator clusters
+  const hLines=[];
+  for(let y=0;y<H;y++){
+    let cnt=0;
+    for(let x=0;x<W;x++)if(lum[y*W+x]<225)cnt++;
+    if(cnt>=W*0.62)hLines.push(y);
+  }
+  const hClusters=[];
+  for(const y of hLines){
+    if(!hClusters.length||y-hClusters[hClusters.length-1].at(-1)>6)hClusters.push([y]);
+    else hClusters[hClusters.length-1].push(y);
+  }
+  const hs=hClusters.map(c=>[c[0],c[c.length-1]]);
+  const bodies=[];
+  for(let i=0;i<hs.length-1;i++){
+    const gap=hs[i+1][0]-hs[i][1];
+    if(gap>=40)bodies.push([hs[i][1],hs[i+1][0]]);
+  }
+  if(!bodies.length)return[];
+
+  const rows=[];
+  for(let i=0;i<bodies.length;i++){
+    const [bTop,bBot]=bodies[i];
+    const prevBot=i>0?rows[i-1].bottom:0;
+    const top=Math.max(prevBot,bTop-30);
+    const nextTop=i+1<bodies.length?bodies[i+1][0]-28:H;
+    const bottom=Math.min(H,Math.max(bBot+24,nextTop));
+    rows.push({top,bottom});
+  }
+
+  const boxes=[];
+  for(const r of rows){
+    for(const c of cols){
+      // Skip empty boxes (check dark pixel density in upper 65% of box)
+      let dark=0,tot=0;
+      const yEnd=r.top+Math.round((r.bottom-r.top)*0.65);
+      for(let y=r.top+4;y<yEnd;y+=2){
+        for(let x=c.left+6;x<c.right-6;x+=2){
+          tot++;if(lum[y*W+x]<140)dark++;
+        }
+      }
+      if(tot&&dark/tot>=0.004)boxes.push({left:c.left,top:r.top,right:c.right,bottom:r.bottom});
+    }
+  }
+  return boxes;
+}
+
+function buildBoxCanvas(bm,box){
+  const pad=14,scale=3;
+  const sw=Math.max(10,(box.right-box.left)-6);
+  const sh=Math.max(10,(box.bottom-box.top)-4);
+  const dw=sw*scale,dh=sh*scale;
+  const cv=document.createElement('canvas');
+  cv.width=dw+pad*2;cv.height=dh+pad*2;
+  const cx=cv.getContext('2d');
+  cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);
+  cx.imageSmoothingEnabled=true;cx.imageSmoothingQuality='high';
+  cx.drawImage(bm,box.left+3,box.top+2,sw,sh,pad,pad,dw,dh);
+
+  // Invert & contrast-stretch colored bottom bars (white text on grey/tan/blue)
+  const img=cx.getImageData(pad,pad,dw,dh);
+  const d=img.data;
+  const yStart=Math.floor(dh*0.62);
+  for(let y=yStart;y<dh;y++){
+    let sum=0;
+    for(let x=0;x<dw;x++){
+      const p=(y*dw+x)*4;
+      sum+=(d[p]*77+d[p+1]*150+d[p+2]*29)>>8;
+    }
+    const mean=sum/dw;
+    if(mean<205){
+      for(let x=0;x<dw;x++){
+        const p=(y*dw+x)*4;
+        const l=(d[p]*77+d[p+1]*150+d[p+2]*29)>>8;
+        const inv=Math.max(0,Math.min(255,Math.round((255-l-30)*1.5)));
+        d[p]=d[p+1]=d[p+2]=inv;
+      }
+    }
+  }
+  cx.putImageData(img,pad,pad);
+  return cv;
+}
+
+async function ocrRead(blob,signal,onStatus){
   if(location.protocol==='file:')throw{code:'file_ocr'};
   const Tesseract=await loadTesseract();
-  const cv=await prepareOcrCanvas(blob);
+  const bm=await createImageBitmap(blob);
+  const boxes=detectGridBoxes(bm);
   const base=new URL('vendor/tesseract/',location.href).href;
+  let progCb=null;
   const worker=await Tesseract.createWorker('eng',1,{
     workerPath:base+'worker.min.js',
     corePath:base,
     langPath:base,
     workerBlobURL:false,
-    logger:m=>{if(m.status==='recognizing text'&&onProg)onProg(Math.round((m.progress||0)*100))}
+    logger:m=>{if(m.status==='recognizing text'&&progCb)progCb(Math.round((m.progress||0)*100))}
   });
   const onAbort=()=>worker.terminate().catch(()=>{});
   signal?.addEventListener('abort',onAbort,{once:true});
   try{
     if(signal?.aborted)throw{code:'cancelled'};
+    if(boxes.length>=2){
+      await worker.setParameters({tessedit_pageseg_mode:'6'});
+      const comps=[];
+      for(let i=0;i<boxes.length;i++){
+        if(signal?.aborted)throw{code:'cancelled'};
+        onStatus?.(`Reading box ${i+1} of ${boxes.length}…`);
+        const boxCv=buildBoxCanvas(bm,boxes[i]);
+        const res=await worker.recognize(boxCv);
+        const lines=String(res?.data?.text||'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+        let hIdx=-1,header=null;
+        for(let j=0;j<Math.min(lines.length,3);j++){
+          header=window.BOMParser.isHeaderCandidate(lines[j]);
+          if(header){hIdx=j;break}
+        }
+        if(header){
+          comps.push(window.BOMParser.parseBoxLines(lines.slice(hIdx+1),header,data.sup));
+        }
+      }
+      if(comps.length)return{directComps:comps};
+    }
+
+    // Fallback: full-page OCR
+    const cv=await prepareOcrCanvas(blob);
+    progCb=pct=>onStatus?.(`Running offline OCR (${pct}%)…`);
     const res=await worker.recognize(cv);
     const words=(res?.data?.words||[]).map(w=>({
-      text:w.text,
-      x:w.bbox.x0,
-      y:w.bbox.y0,
-      w:w.bbox.x1-w.bbox.x0,
-      h:w.bbox.y1-w.bbox.y0
+      text:w.text,x:w.bbox.x0,y:w.bbox.y0,w:w.bbox.x1-w.bbox.x0,h:w.bbox.y1-w.bbox.y0
     }));
     return{items:words,w:cv.width,h:cv.height};
   }finally{
@@ -540,20 +674,19 @@ $('#read').onclick=async()=>{
     for(let i=0;i<on.length;i++){
       if(ctl.signal.aborted)throw{code:'cancelled'};
       const f=on[i];
-      let items=f.items,w=f.w,h=f.h;
-      if(items&&items.length>=10){
+      if(f.items&&f.items.length>=10){
         usedPdf=true;
         status(`Reading PDF text (${i+1}/${on.length}): ${f.name}…`);
+        all.push(...window.BOMParser.parsePageItems(f.items,f.w,f.h,data.sup));
       }else{
         usedOcr=true;
         status(`Running offline OCR (${i+1}/${on.length}): ${f.name}…`);
-        const ocr=await ocrPageItems(f.blob,ctl.signal,pct=>{
-          if(!ctl.signal.aborted)status(`Running offline OCR (${i+1}/${on.length}): ${f.name} (${pct}%)…`);
+        const ocr=await ocrRead(f.blob,ctl.signal,msg=>{
+          if(!ctl.signal.aborted)status(`${f.name} (${i+1}/${on.length}): ${msg}`);
         });
-        items=ocr.items;w=ocr.w;h=ocr.h;
+        if(ocr.directComps)all.push(...ocr.directComps);
+        else all.push(...window.BOMParser.parsePageItems(ocr.items,ocr.w,ocr.h,data.sup));
       }
-      const parsed=window.BOMParser.parsePageItems(items,w,h,data.sup);
-      all.push(...parsed);
     }
     if(!all.length)throw{code:'empty'};
     const src=usedPdf&&usedOcr?'PDF text + offline OCR':usedOcr?'offline OCR':'PDF text';
