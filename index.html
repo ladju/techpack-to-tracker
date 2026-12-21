@@ -569,9 +569,10 @@ function detectGridBoxes(bm){
   return boxes;
 }
 
-function buildBoxCanvas(bm,box){
+function buildUpperBoxCanvas(bm,box){
   const pad=16,sw=Math.max(10,(box.right-box.left)-6);
-  const sh=Math.max(10,(box.bottom-box.top)-4);
+  const fullH=Math.max(10,(box.bottom-box.top)-4);
+  const sh=Math.max(10,Math.round(fullH*0.78));
   const scale=sw<220?4:3;
   const dw=sw*scale,dh=sh*scale;
   const cv=document.createElement('canvas');
@@ -580,13 +581,28 @@ function buildBoxCanvas(bm,box){
   cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);
   cx.imageSmoothingEnabled=true;cx.imageSmoothingQuality='high';
   cx.drawImage(bm,box.left+3,box.top+2,sw,sh,pad,pad,dw,dh);
+  return cv;
+}
 
-  // Convert colored bottom bars (white text on grey/tan/blue) to crisp black-on-white
+function buildColorBarCanvas(bm,box){
+  const pad=16,sw=Math.max(10,(box.right-box.left)-6);
+  const fullH=Math.max(10,(box.bottom-box.top)-4);
+  const yOff=Math.floor(fullH*0.73);
+  const sh=Math.max(8,fullH-yOff);
+  const scale=sw<220?5:4;
+  const dw=sw*scale,dh=sh*scale;
+  const cv=document.createElement('canvas');
+  cv.width=dw+pad*2;cv.height=dh+pad*2;
+  const cx=cv.getContext('2d');
+  cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);
+  cx.imageSmoothingEnabled=true;cx.imageSmoothingQuality='high';
+  cx.drawImage(bm,box.left+3,box.top+2+yOff,sw,sh,pad,pad,dw,dh);
+
+  // Convert colored bottom bar (white text on grey/tan/blue) to crisp black-on-white
   const img=cx.getImageData(pad,pad,dw,dh);
   const d=img.data;
-  const yStart=Math.floor(dh*0.64);
   const rowL=new Uint8Array(dw);
-  for(let y=yStart;y<dh;y++){
+  for(let y=0;y<dh;y++){
     const hist=new Uint16Array(256);
     for(let x=0;x<dw;x++){
       const p=(y*dw+x)*4;
@@ -601,7 +617,7 @@ function buildBoxCanvas(bm,box){
       const span=Math.max(20,255-bg);
       for(let x=0;x<dw;x++){
         const l=rowL[x];
-        const out=(x<8||x>=dw-8||l<=bg)?255:Math.max(0,Math.round(255-((l-bg)/span)*280));
+        const out=(x<10||x>=dw-10||l<=bg)?255:Math.max(0,Math.round(255-((l-bg)/span)*280));
         const p=(y*dw+x)*4;
         d[p]=d[p+1]=d[p+2]=out;
       }
@@ -635,16 +651,17 @@ async function ocrRead(blob,signal,onStatus){
       for(let i=0;i<boxes.length;i++){
         if(signal?.aborted)throw{code:'cancelled'};
         onStatus?.(`Reading box ${i+1} of ${boxes.length}…`);
-        const boxCv=buildBoxCanvas(bm,boxes[i]);
-        const res=await worker.recognize(boxCv);
-        const lines=String(res?.data?.text||'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+        const upRes=await worker.recognize(buildUpperBoxCanvas(bm,boxes[i]));
+        const upLines=String(upRes?.data?.text||'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
         let hIdx=-1,header=null;
-        for(let j=0;j<Math.min(lines.length,3);j++){
-          header=window.BOMParser.isHeaderCandidate(lines[j]);
+        for(let j=0;j<Math.min(upLines.length,3);j++){
+          header=window.BOMParser.isHeaderCandidate(upLines[j]);
           if(header){hIdx=j;break}
         }
         if(header){
-          comps.push(window.BOMParser.parseBoxLines(lines.slice(hIdx+1),header,data.sup));
+          const colRes=await worker.recognize(buildColorBarCanvas(bm,boxes[i]));
+          const colLines=String(colRes?.data?.text||'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+          comps.push(window.BOMParser.parseBoxLines(upLines.slice(hIdx+1).concat(colLines),header,data.sup));
         }
       }
       if(comps.length)return{directComps:comps};

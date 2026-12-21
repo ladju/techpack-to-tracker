@@ -157,7 +157,7 @@
     const lines = rawLines
       .map(l => cleanText(String(l || '').replace(COUNTRY_LIST_RE, '')))
       .filter(Boolean)
-      .filter(l => !LEGACY_RE.test(l) && !/^[-_=]+$/.test(l));
+      .filter(l => !LEGACY_RE.test(l) && !/^[-_=]+$/.test(l) && !/^\(\s*[A-Z]{1,3}\s*\)$/i.test(l));
 
     let code = '';
     const afterCode = [];
