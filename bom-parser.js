@@ -195,14 +195,19 @@
             .replace(/^[\/|:]+/, '')
         );
         body.pop();
-        if (remColor) {
+        const looksLikeLabel = !remColor || /^[CO0][A-Z0-9.:]{1,7}$/i.test(remColor) || (remColor.length <= 7 && !/\s/.test(remColor) && /[.:]$/.test(remColor));
+        if (!looksLikeLabel) {
           color = remColor.toUpperCase();
         } else if (body.length >= 2) {
-          // Color name was on the line right above the standalone color code
+          // Color name was on the line right above the color code
           const prev = body[body.length - 1];
           if (!MATERIAL_HINTS.test(prev) && !matchKnownSupplier(prev, knownSuppliers)) {
             color = body.pop().toUpperCase();
+          } else if (remColor && !/^[CO0][A-Z0-9.:]{1,7}$/i.test(remColor)) {
+            color = remColor.toUpperCase();
           }
+        } else if (remColor && !/^[CO0][A-Z0-9.:]{1,7}$/i.test(remColor)) {
+          color = remColor.toUpperCase();
         }
       } else if (/^(NO\s*DYE|UNBLEACHED|RAW|NATURAL|CLEAR|TRANSPARENT)(?:\s*\(\s*[A-Z]{1,3}\s*\))?$/i.test(last)) {
         color = cleanText(body.pop().replace(/\(\s*[A-Z]{1,3}\s*\)/gi, '')).toUpperCase();
