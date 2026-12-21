@@ -4,14 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tech pack to tracker</title>
-<meta name="claude:search" content="A converter that turns a footwear tech pack bill of materials into rows for a material tracking spreadsheet. Drop in a screenshot or PDF of the component boxes, Claude reads each component, supplier, material and color, and the page groups matching parts into tracker rows you copy into Excel or Google Sheets. Includes a shared supplier-to-PIC list, a localization list of materials with local options that flags matches, and a panel to choose, hide and reorder output columns. Also known as a BOM extractor or tech pack parser.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="icon" href="data:,">
+<link rel="manifest" href="manifest.json">
 <style>
 :root{color-scheme:light;--bg:#e9eaec;--card:#fff;--ink:#111214;--mute:#5d6168;--line:#d3d5d9;--acc:#ff4f00;--gold:#f3c13a;--goldink:#111;--miss:#fff1e8}
 html,html[data-theme]{color-scheme:light!important;background:#e9eaec}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
 .scroll{overflow-x:auto}
 header{background:#fff;color:#111214;padding:18px 16px;border-bottom:1px solid var(--line)}
 .wrap{max-width:1240px;margin:0 auto;padding-inline:16px}
@@ -89,8 +88,10 @@ details#colbox[open]{padding-bottom:12px}
 .loc button.on{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
 td.lc{background:#eaf0ff}
 td small.lt{display:block;color:#1d4ed8;font-size:12px}
-#keybox{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:0 0 12px}
-#keybox .note{margin:6px 0 0}
+#pastebox{border:1px solid var(--line);border-radius:8px;padding:0 12px;margin:12px 0 0}
+#pastebox[open]{padding-bottom:12px}
+#pastebox summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weight:500;font-size:14px}
+#rawtext{width:100%;height:110px;font:13px ui-monospace,monospace;padding:8px;border:1px solid var(--line);border-radius:6px;margin-bottom:8px;resize:vertical}
 #tsv{width:100%;height:120px;font:13px ui-monospace,monospace;margin-top:10px;display:none}
 .cnt{color:var(--acc);font-weight:600}
 @media(max-width:600px){section{padding:14px}}
@@ -98,7 +99,7 @@ td small.lt{display:block;color:#1d4ed8;font-size:12px}
 </head>
 <body>
 <header><div class="wrap">
-  <div><h1>Tech pack <span>→</span> tracker</h1><p>Drop the BOM page, check the rows, paste into your sheet.</p></div>
+  <div><h1>Tech pack <span>→</span> tracker</h1><p>Drop the BOM page, check the rows, paste into your sheet. Runs 100% offline in your browser.</p></div>
   <div class="meta">
     <label class="f">Season<input id="season"></label>
     <label class="f">Style<input id="style"></label>
@@ -109,18 +110,17 @@ td small.lt{display:block;color:#1d4ed8;font-size:12px}
 <div class="top">
   <section>
     <h2>1. Tech pack</h2>
-    <p class="sub">A screenshot of the component boxes or the PDF. You can also paste a screenshot here with Ctrl+V.</p>
+    <p class="sub">A PDF or screenshot of the component boxes. You can also paste a screenshot here with Ctrl+V.</p>
     <div id="drop" tabindex="0" role="button"><b>Drop image or PDF</b>or click to choose</div>
     <input type="file" id="file" accept="image/png,image/jpeg,image/webp,application/pdf" multiple hidden>
     <div id="thumbs"></div>
-    <div id="keybox" hidden>
-      <label class="f" for="apikey">Your Anthropic API key</label>
-      <div class="row"><input type="password" id="apikey" autocomplete="off" spellcheck="false" placeholder="sk-ant-..." style="flex:1 1 220px"><button id="keysave">Save</button><button id="keyforget" hidden>Forget</button></div>
-      <p class="note" id="keynote">Needed to read tech packs outside Claude. It's kept only in this browser and sent only to Anthropic; each read is billed to this key. Create one at <a href="https://platform.claude.com/settings/keys">platform.claude.com</a>.</p>
-    </div>
     <div class="row"><button class="go" id="read" disabled>Read components</button><button id="stop" hidden>Stop</button></div>
     <p id="status"></p>
-    <p class="note">Best results: crop the screenshot to just the component boxes. PDFs also send their text to Claude, which helps with small print.</p>
+    <p class="note">Runs locally with no API key: digital PDFs read text positions directly; screenshots &amp; scanned PDFs use offline OCR.</p>
+    <details id="pastebox"><summary>Or paste BOM text</summary>
+      <textarea id="rawtext" placeholder="010 TIP&#10;TONG HONG&#10;SPLIT SUEDE 1.2-1.4MM&#10;LEA-003410&#10;UNIFORM GREEN 043-61-08"></textarea>
+      <button id="readtext">Parse pasted text</button>
+    </details>
   </section>
 
   <section>
@@ -146,7 +146,7 @@ td small.lt{display:block;color:#1d4ed8;font-size:12px}
 
 <section>
   <h2>Components read from the tech pack</h2>
-  <p class="sub" id="compsub">Fix anything Claude misread here; the tracker rows update as you type.</p>
+  <p class="sub" id="compsub">Fix anything misread here; the tracker rows update as you type.</p>
   <div class="scroll"><table class="ed" id="comps"></table></div>
   <div class="row" style="margin-top:10px"><button id="addc">Add component</button><button id="clear">Clear all</button></div>
 </section>
@@ -170,6 +170,7 @@ td small.lt{display:block;color:#1d4ed8;font-size:12px}
 
 </main>
 
+<script src="bom-parser.js"></script>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -216,7 +217,6 @@ for(const k in LISTS){data[k]=(get(LISTS[k].ls)||LISTS[k].def).map((x,i)=>clean(
 const sup=()=>data.sup;
 let S={season:'',style:'',comps:[],sample:false,locOn:{},opts:{ss:true,first:true,det:true,code:false,head:false},...(get('tp2t.opts.v1')?{opts:get('tp2t.opts.v1')}:{})};
 let files=[],ctl=null;
-const sampleP=(window.claude?.use?window.claude.use('sample'):Promise.resolve(null)).catch(()=>null);
 
 const findSup=n=>{const k=norm(n);if(!k)return null;
   const L=data.sup;return L.find(s=>norm(s.pack)===k)||L.find(s=>norm(s.tracker)===k)||L.find(s=>{const p=norm(s.pack);return p&&(k.startsWith(p)||p.startsWith(k))})};
@@ -274,7 +274,7 @@ function drawOut(){
 }
 
 function drawComps(){
-  $('#compsub').textContent=S.sample?'Sample: the tech pack in your screenshot. Drop your own file to replace it. Fix anything here; the tracker rows update as you type.':'Fix anything Claude misread here; the tracker rows update as you type.';
+  $('#compsub').textContent='Fix anything misread here; the tracker rows update as you type.';
   $('#comps').innerHTML='<thead><tr>'+FL.map(h=>`<th>${h}</th>`).join('')+'<th></th></tr></thead><tbody>'+
     S.comps.map((x,i)=>'<tr>'+F.map(f=>`<td><input data-i="${i}" data-f="${f}" value="${esc(x[f])}" aria-label="${f} ${i+1}" style="width:${f==='no'?'4.5em':f==='material'||f==='details'?'16em':'10em'}"></td>`).join('')+
     `<td><button class="x" data-del="${i}" aria-label="Remove row">×</button></td></tr>`).join('')+(S.comps.length?'':`<tr><td colspan="${F.length+1}" style="color:var(--mute);padding:14px 8px">Nothing read yet.</td></tr>`)+'</tbody>';
@@ -404,15 +404,22 @@ $('#thumbs').addEventListener('click',e=>{const i=e.target.dataset.tdel;if(i!=nu
 let pdfP;
 function pdfjs(){
   return pdfP||=new Promise((res,rej)=>{
-    const base='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
-    const add=(src,next)=>{const s=document.createElement('script');s.src=base+src;s.onload=next;s.onerror=()=>{pdfP=null;rej(new Error('PDF reader did not load'))};document.head.append(s)};
-    add('pdf.worker.min.js',()=>add('pdf.min.js',()=>{window.pdfjsLib.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.js';res(window.pdfjsLib)}));
+    if(window.pdfjsLib){res(window.pdfjsLib);return}
+    const s=document.createElement('script');
+    s.src='vendor/pdfjs/pdf.min.js';
+    s.onload=()=>{
+      if(location.protocol!=='file:')window.pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdfjs/pdf.worker.min.js';
+      res(window.pdfjsLib);
+    };
+    s.onerror=()=>{pdfP=null;rej(new Error('Local PDF reader (vendor/pdfjs/pdf.min.js) could not be loaded'))};
+    document.head.append(s);
   });
 }
 async function addPdf(file){
   status(`Opening ${file.name}…`);
   const lib=await pdfjs();
-  const pdf=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+  const dataBuf=new Uint8Array(await file.arrayBuffer());
+  const pdf=await lib.getDocument({data:dataBuf,disableWorker:location.protocol==='file:'}).promise;
   const n=Math.min(pdf.numPages,20),got=[];
   for(let i=1;i<=n;i++){
     status(`Rendering ${file.name}: page ${i} of ${n}`);
@@ -423,8 +430,13 @@ async function addPdf(file){
     await page.render({canvasContext:cx,viewport:vp}).promise;
     const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',.92));
     const tc=await page.getTextContent();
+    const items=tc.items.map(it=>{
+      const tx=lib.Util.transform(v1.transform,it.transform);
+      const h=Math.hypot(it.transform[2],it.transform[3])||it.height||10;
+      return{text:it.str,x:tx[4],y:tx[5]-h,w:it.width||0,h};
+    }).filter(it=>it.text.trim());
     const text=tc.items.map(t=>t.str+(t.hasEOL?'\n':' ')).join('');
-    got.push({name:`${file.name.replace(/\.pdf$/i,'')} p${i}`,blob,url:URL.createObjectURL(blob),text,on:false});
+    got.push({name:`${file.name.replace(/\.pdf$/i,'')} p${i}`,blob,url:URL.createObjectURL(blob),text,items,w:v1.width,h:v1.height,on:false});
   }
   const bom=got.filter(g=>/\b(TIP|VAMP|SADDLE|FOXING|LACE|TONGUE)\b/i.test(g.text));
   (bom.length?bom:got.slice(0,1)).forEach(g=>g.on=true);
@@ -435,7 +447,7 @@ async function addFiles(list){
   for(const f of list){
     try{
       if(f.type==='application/pdf'||/\.pdf$/i.test(f.name))await addPdf(f);
-      else if(/^image\/(png|jpeg|webp|gif)$/.test(f.type)){files.push({name:f.name&&f.name!=='image.png'?f.name:'Screenshot',blob:f,url:URL.createObjectURL(f),text:'',on:true});status('Ready. Press Read components.')}
+      else if(/^image\/(png|jpeg|webp|gif)$/.test(f.type)){files.push({name:f.name&&f.name!=='image.png'?f.name:'Screenshot',blob:f,url:URL.createObjectURL(f),text:'',items:null,on:true});status('Ready. Press Read components.')}
       else status(`${f.name} isn't an image or PDF.`,true);
     }catch(e){status(`Couldn't open ${f.name}: ${e.message||e}`,true)}
     drawThumbs();
@@ -450,107 +462,125 @@ for(const t of['dragleave','drop'])drop.addEventListener(t,e=>{e.preventDefault(
 drop.addEventListener('drop',e=>addFiles([...e.dataTransfer.files]));
 document.addEventListener('paste',e=>{const fs=[...(e.clipboardData?.files||[])];if(fs.length&&!(e.target.matches&&e.target.matches('input,textarea'))){e.preventDefault();addFiles(fs)}});
 
-/* read with Claude */
-const PROMPT=`You are reading the bill of materials (BOM) of a footwear tech pack. It is a grid of component boxes. Each box has:
-- a number and component name in the title, e.g. "010 TIP", "070 LACE KEEPER"
-- the supplier on the first line inside, e.g. "TONG HONG", "SAN FANG", "LONG JOHN"
-- material description lines, e.g. "SPLIT SUEDE 1.2-1.4MM", "NB GREEN-R100 1.2MM"
-- sometimes a material code, e.g. "LEA-003410", "LW-10962757", "SYN-12959353", "Flex: KNT-100060284" (give just KNT-100060284)
-- a color bar at the bottom with the color name and color code, e.g. "UNIFORM GREEN" and "043-61-08", or "NO DYE"
-
-Extract every component box. Reply with only a JSON array, one object per box, in number order:
-[{"no":"010","component":"TIP","supplier":"TONG HONG","material":"SPLIT SUEDE 1.2-1.4MM","details":"","code":"LEA-003410","color":"UNIFORM GREEN","colorCode":"043-61-08"}]
-
-Rules:
-- "material" is the main material line. "details" holds the other useful spec lines joined with spaces (finish, emboss, backer, width), but not codes, legacy numbers, or country lists like (CN/IN/TW/VN).
-- Copy text exactly as printed, in capitals. Use "" for anything missing. Do not invent values.
-- Ignore headers, sketches, color-way legends and empty boxes.`;
-$('#stop').onclick=()=>ctl?.abort();
-
-/* outside Claude: read with the viewer's own Anthropic API key */
-const inClaude=!!window.claude;
-const KEY='tp2t.apikey.v1';
-let apiKey='';try{apiKey=localStorage.getItem(KEY)||''}catch{}
-function drawKey(){
-  $('#keybox').hidden=inClaude;
-  $('#apikey').value=apiKey?'••••••••'+apiKey.slice(-4):'';
-  $('#apikey').readOnly=!!apiKey;$('#keysave').hidden=!!apiKey;$('#keyforget').hidden=!apiKey;
+/* offline OCR + BOM parser */
+let tessP;
+function loadTesseract(){
+  return tessP||=new Promise((res,rej)=>{
+    if(window.Tesseract){res(window.Tesseract);return}
+    const s=document.createElement('script');
+    s.src='vendor/tesseract/tesseract.min.js';
+    s.onload=()=>res(window.Tesseract);
+    s.onerror=()=>{tessP=null;rej(new Error('Offline OCR library (vendor/tesseract/tesseract.min.js) could not be loaded'))};
+    document.head.append(s);
+  });
 }
-$('#keysave').onclick=()=>{const v=$('#apikey').value.trim();if(!v)return;apiKey=v;try{localStorage.setItem(KEY,v)}catch{};drawKey();status('Key saved in this browser.')};
-$('#apikey').onkeydown=e=>{if(e.key==='Enter')$('#keysave').click()};
-$('#keyforget').onclick=()=>{apiKey='';try{localStorage.removeItem(KEY)}catch{};drawKey();status('Key removed from this browser.')};
-drawKey();
-
-let sdkP;
-const loadSdk=()=>sdkP||=import('https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.17.0/+esm').then(m=>m.default||m.Anthropic).catch(e=>{sdkP=null;throw{code:'sdk'}});
-async function toJpeg64(blob){ // keep requests small: long side at most 2000px
-  const bm=await createImageBitmap(blob),k=Math.min(1,2000/Math.max(bm.width,bm.height));
-  const cv=document.createElement('canvas');cv.width=Math.round(bm.width*k);cv.height=Math.round(bm.height*k);
-  const cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(bm,0,0,cv.width,cv.height);
-  return cv.toDataURL('image/jpeg',.9).split(',')[1];
+async function prepareOcrCanvas(blob){
+  const bm=await createImageBitmap(blob);
+  const scale=bm.width<1400?Math.min(2.5,1800/bm.width):1;
+  const cv=document.createElement('canvas');
+  cv.width=Math.round(bm.width*scale);
+  cv.height=Math.round(bm.height*scale);
+  const cx=cv.getContext('2d');
+  cx.fillStyle='#fff';
+  cx.fillRect(0,0,cv.width,cv.height);
+  cx.drawImage(bm,0,0,cv.width,cv.height);
+  return cv;
 }
-const STR={type:'string'};
-const SCHEMA={type:'object',additionalProperties:false,required:['components'],properties:{components:{type:'array',items:{type:'object',additionalProperties:false,required:F,properties:Object.fromEntries(F.map(f=>[f,STR]))}}}};
-async function apiRead(input,blobs,signal){
-  const Anthropic=await loadSdk();
-  const client=new Anthropic({apiKey,dangerouslyAllowBrowser:true});
-  const imgs=await Promise.all(blobs.map(toJpeg64));
+async function ocrPageItems(blob,signal,onProg){
+  if(location.protocol==='file:')throw{code:'file_ocr'};
+  const Tesseract=await loadTesseract();
+  const cv=await prepareOcrCanvas(blob);
+  const base=new URL('vendor/tesseract/',location.href).href;
+  const worker=await Tesseract.createWorker('eng',1,{
+    workerPath:base+'worker.min.js',
+    corePath:base,
+    langPath:base,
+    workerBlobURL:false,
+    logger:m=>{if(m.status==='recognizing text'&&onProg)onProg(Math.round((m.progress||0)*100))}
+  });
+  const onAbort=()=>worker.terminate().catch(()=>{});
+  signal?.addEventListener('abort',onAbort,{once:true});
   try{
-    const stream=client.beta.messages.stream({
-      model:'claude-opus-5-5',max_tokens:64000,
-      betas:['server-side-fallback-2026-07-01'],fallbacks:'default',
-      output_config:{effort:'medium',format:{type:'json_schema',schema:SCHEMA}},
-      messages:[{role:'user',content:[...imgs.map(data=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data}})),
-        {type:'text',text:input+'\n\nReturn the array as {"components": [...]}.'}]}]
-    },{signal});
-    const msg=await stream.finalMessage();
-    if(msg.stop_reason==='refusal')throw{code:'refused'};
-    if(msg.stop_reason==='max_tokens')throw{code:'invalid_json'};
-    const text=msg.content.filter(b=>b.type==='text').map(b=>b.text).join('');
-    try{return JSON.parse(text)}catch{throw{code:'invalid_json'}}
-  }catch(e){
-    if(e?.code&&!(e instanceof Anthropic.APIError))throw e;
-    if(e instanceof Anthropic.APIUserAbortError)throw{code:'cancelled'};
-    if(e instanceof Anthropic.AuthenticationError||e instanceof Anthropic.PermissionDeniedError)throw{code:'bad_key'};
-    if(e instanceof Anthropic.RateLimitError)throw{code:'rate_limited'};
-    if(e instanceof Anthropic.APIConnectionError)throw{code:'offline'};
-    if(e instanceof Anthropic.APIError)throw{code:'api',detail:e.message};
-    throw e;
+    if(signal?.aborted)throw{code:'cancelled'};
+    const res=await worker.recognize(cv);
+    const words=(res?.data?.words||[]).map(w=>({
+      text:w.text,
+      x:w.bbox.x0,
+      y:w.bbox.y0,
+      w:w.bbox.x1-w.bbox.x0,
+      h:w.bbox.y1-w.bbox.y0
+    }));
+    return{items:words,w:cv.width,h:cv.height};
+  }finally{
+    signal?.removeEventListener('abort',onAbort);
+    await worker.terminate().catch(()=>{});
   }
 }
+
+$('#stop').onclick=()=>ctl?.abort();
+
+function applyParsed(arr,sourceLabel){
+  S.comps=arr.map(x=>Object.fromEntries(F.map(f=>[f,String(x[f]??'').trim()])));
+  S.locOn={};S.sample=false;
+  drawComps();drawOut();
+  const nl=groups().filter(g=>g.loc).length;
+  status(`Read ${arr.length} component${arr.length===1?'':'s'} (${sourceLabel}).${nl?` ${nl} material${nl>1?'s':''} can be localized (see the blue box).`:''} Check them below, then copy the rows.`);
+}
+
 $('#read').onclick=async()=>{
-  const sample=inClaude?await sampleP:null;
-  let max=8;
-  if(sample){const lim=await sample.limits().catch(()=>null);if(!lim?.images){status('This view cannot send images to Claude.',true);return}max=lim.images.maxCount}
-  else if(inClaude){status('Reading needs Claude, which is not available in this view. You can still type components below.',true);return}
-  else if(!apiKey){status('Add your Anthropic API key above to read tech packs here.',true);$('#apikey').focus();return}
-  const on=files.filter(f=>f.on),imgs=on.slice(0,max).map(f=>f.blob);
-  const text=on.map(f=>f.text).filter(t=>t.trim()).join('\n---\n').slice(0,60000);
-  const input=PROMPT+(text?`\n\nText layer of the same pages (use it to read small print exactly; the images show which text belongs to which box):\n${text}`:'');
+  const on=files.filter(f=>f.on);
+  if(!on.length)return;
   ctl=new AbortController();
   $('#read').disabled=true;$('#stop').hidden=false;
-  status(`Reading ${imgs.length} image${imgs.length>1?'s':''}… usually 20–60 seconds.`+(on.length>imgs.length?` (Only the first ${imgs.length} are sent.)`:''));
   try{
-    const data=sample?await sample.json(input,{images:imgs,signal:ctl.signal}):await apiRead(input,imgs,ctl.signal);
-    const arr=(Array.isArray(data)?data:data?.components||[]).filter(x=>x&&typeof x==='object');
-    if(!arr.length)throw{code:'empty'};
-    S.comps=arr.map(x=>Object.fromEntries(F.map(f=>[f,String(x[f]??'').trim()])));S.locOn={};
-    S.sample=false;drawComps();drawOut();
-    const nl=groups().filter(g=>g.loc).length;status(`Read ${arr.length} components.${nl?` ${nl} material${nl>1?'s':''} can be localized (see the blue box).`:''} Check them below, then copy the rows.`);
+    const all=[];
+    let usedOcr=false,usedPdf=false;
+    for(let i=0;i<on.length;i++){
+      if(ctl.signal.aborted)throw{code:'cancelled'};
+      const f=on[i];
+      let items=f.items,w=f.w,h=f.h;
+      if(items&&items.length>=10){
+        usedPdf=true;
+        status(`Reading PDF text (${i+1}/${on.length}): ${f.name}…`);
+      }else{
+        usedOcr=true;
+        status(`Running offline OCR (${i+1}/${on.length}): ${f.name}…`);
+        const ocr=await ocrPageItems(f.blob,ctl.signal,pct=>{
+          if(!ctl.signal.aborted)status(`Running offline OCR (${i+1}/${on.length}): ${f.name} (${pct}%)…`);
+        });
+        items=ocr.items;w=ocr.w;h=ocr.h;
+      }
+      const parsed=window.BOMParser.parsePageItems(items,w,h,data.sup);
+      all.push(...parsed);
+    }
+    if(!all.length)throw{code:'empty'};
+    const src=usedPdf&&usedOcr?'PDF text + offline OCR':usedOcr?'offline OCR':'PDF text';
+    applyParsed(all,src);
   }catch(e){
-    const m={cancelled:'Stopped.',not_granted:'Claude was not allowed for this page.',rate_limited:'Too many requests just now. Try again in a minute.',invalid_json:'Claude answered in an unexpected format. Try again, or crop the image to the component boxes.',image_rejected:'That image could not be used. Try a PNG or JPEG screenshot.',refused:'Claude could not read this file.',empty:'No component boxes found. Make sure the BOM page is ticked.',bad_key:'Anthropic did not accept the API key. Check it, or press Forget and enter a new one.',offline:"Couldn't reach Anthropic. Check your connection and try again.",sdk:"Couldn't load the Anthropic library. Check your connection and try again.",api:'Anthropic returned an error: '+(e?.detail||'unknown')};
-    status(m[e?.code]||'Something went wrong. Try again.',e?.code!=='cancelled');
+    if(ctl?.signal?.aborted||e?.code==='cancelled'){status('Stopped.');return}
+    const m={
+      empty:'No component boxes found. Make sure the BOM page is ticked, or paste the BOM text below.',
+      file_ocr:'Image OCR requires running from a local server (e.g. python3 -m http.server) because browsers block Web Workers on file:// URLs. Digital PDFs still work directly.'
+    };
+    status(m[e?.code]||(e?.message||'Something went wrong reading this file.'),true);
   }finally{$('#read').disabled=!files.some(f=>f.on);$('#stop').hidden=true;ctl=null}
 };
 
-/* keep work across page updates */
-const start=d=>{if(d&&Array.isArray(d.comps)&&!d.sample)S={...S,...d,opts:{...S.opts,...(d.opts||{})}};drawAll()};
-const hot=window.claude?.hot;
-hot?.snapshot?.(()=>S);
-hot?.ready?hot.ready(start):start(hot?.data??{});
-(window.claude?.use?window.claude.use('db'):Promise.resolve(null)).catch(()=>null).then(db=>{if(db)connect(db);else for(const k in LISTS){mode[k]='local';storeNote(k)}});
-if(inClaude)sampleP.then(s=>{if(!s)status('Reading tech packs needs Claude, which is not available in this view. Editing and copying still work.')});
-else if(!apiKey)status('To read tech packs here, add your Anthropic API key above.');
+$('#readtext').onclick=()=>{
+  const raw=$('#rawtext').value;
+  if(!raw.trim()){status('Paste BOM text above first.',true);return}
+  const arr=window.BOMParser.parseRawText(raw,data.sup);
+  if(!arr.length){status('Could not find component headers like "010 TIP" in the pasted text.',true);return}
+  applyParsed(arr,'pasted text');
+};
+
+/* init & offline service worker */
+drawAll();
+for(const k in LISTS){mode[k]='local';storeNote(k)}
+if('serviceWorker'in navigator&&(location.protocol==='http:'||location.protocol==='https:')){
+  navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+status('Ready offline. Drop a PDF or screenshot, or paste BOM text.');
 }
 </script>
 </body>

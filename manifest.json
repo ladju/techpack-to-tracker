@@ -1,0 +1,8 @@
+{
+  "name": "Tech pack to tracker",
+  "short_name": "Techpack Tracker",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#e9eaec",
+  "theme_color": "#ff4f00"
+}
