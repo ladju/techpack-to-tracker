@@ -89,6 +89,8 @@ details#colbox[open]{padding-bottom:12px}
 .loc button.on{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
 td.lc{background:#eaf0ff}
 td small.lt{display:block;color:#1d4ed8;font-size:12px}
+#keybox{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:0 0 12px}
+#keybox .note{margin:6px 0 0}
 #tsv{width:100%;height:120px;font:13px ui-monospace,monospace;margin-top:10px;display:none}
 .cnt{color:var(--acc);font-weight:600}
 @media(max-width:600px){section{padding:14px}}
@@ -111,6 +113,11 @@ td small.lt{display:block;color:#1d4ed8;font-size:12px}
     <div id="drop" tabindex="0" role="button"><b>Drop image or PDF</b>or click to choose</div>
     <input type="file" id="file" accept="image/png,image/jpeg,image/webp,application/pdf" multiple hidden>
     <div id="thumbs"></div>
+    <div id="keybox" hidden>
+      <label class="f" for="apikey">Your Anthropic API key</label>
+      <div class="row"><input type="password" id="apikey" autocomplete="off" spellcheck="false" placeholder="sk-ant-..." style="flex:1 1 220px"><button id="keysave">Save</button><button id="keyforget" hidden>Forget</button></div>
+      <p class="note" id="keynote">Needed to read tech packs outside Claude. It's kept only in this browser and sent only to Anthropic; each read is billed to this key. Create one at <a href="https://platform.claude.com/settings/keys">platform.claude.com</a>.</p>
+    </div>
     <div class="row"><button class="go" id="read" disabled>Read components</button><button id="stop" hidden>Stop</button></div>
     <p id="status"></p>
     <p class="note">Best results: crop the screenshot to just the component boxes. PDFs also send their text to Claude, which helps with small print.</p>
@@ -459,26 +466,79 @@ Rules:
 - Copy text exactly as printed, in capitals. Use "" for anything missing. Do not invent values.
 - Ignore headers, sketches, color-way legends and empty boxes.`;
 $('#stop').onclick=()=>ctl?.abort();
+
+/* outside Claude: read with the viewer's own Anthropic API key */
+const inClaude=!!window.claude;
+const KEY='tp2t.apikey.v1';
+let apiKey='';try{apiKey=localStorage.getItem(KEY)||''}catch{}
+function drawKey(){
+  $('#keybox').hidden=inClaude;
+  $('#apikey').value=apiKey?'••••••••'+apiKey.slice(-4):'';
+  $('#apikey').readOnly=!!apiKey;$('#keysave').hidden=!!apiKey;$('#keyforget').hidden=!apiKey;
+}
+$('#keysave').onclick=()=>{const v=$('#apikey').value.trim();if(!v)return;apiKey=v;try{localStorage.setItem(KEY,v)}catch{};drawKey();status('Key saved in this browser.')};
+$('#apikey').onkeydown=e=>{if(e.key==='Enter')$('#keysave').click()};
+$('#keyforget').onclick=()=>{apiKey='';try{localStorage.removeItem(KEY)}catch{};drawKey();status('Key removed from this browser.')};
+drawKey();
+
+let sdkP;
+const loadSdk=()=>sdkP||=import('https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.17.0/+esm').then(m=>m.default||m.Anthropic).catch(e=>{sdkP=null;throw{code:'sdk'}});
+async function toJpeg64(blob){ // keep requests small: long side at most 2000px
+  const bm=await createImageBitmap(blob),k=Math.min(1,2000/Math.max(bm.width,bm.height));
+  const cv=document.createElement('canvas');cv.width=Math.round(bm.width*k);cv.height=Math.round(bm.height*k);
+  const cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(bm,0,0,cv.width,cv.height);
+  return cv.toDataURL('image/jpeg',.9).split(',')[1];
+}
+const STR={type:'string'};
+const SCHEMA={type:'object',additionalProperties:false,required:['components'],properties:{components:{type:'array',items:{type:'object',additionalProperties:false,required:F,properties:Object.fromEntries(F.map(f=>[f,STR]))}}}};
+async function apiRead(input,blobs,signal){
+  const Anthropic=await loadSdk();
+  const client=new Anthropic({apiKey,dangerouslyAllowBrowser:true});
+  const imgs=await Promise.all(blobs.map(toJpeg64));
+  try{
+    const stream=client.beta.messages.stream({
+      model:'claude-opus-5-5',max_tokens:64000,
+      betas:['server-side-fallback-2026-07-01'],fallbacks:'default',
+      output_config:{effort:'medium',format:{type:'json_schema',schema:SCHEMA}},
+      messages:[{role:'user',content:[...imgs.map(data=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data}})),
+        {type:'text',text:input+'\n\nReturn the array as {"components": [...]}.'}]}]
+    },{signal});
+    const msg=await stream.finalMessage();
+    if(msg.stop_reason==='refusal')throw{code:'refused'};
+    if(msg.stop_reason==='max_tokens')throw{code:'invalid_json'};
+    const text=msg.content.filter(b=>b.type==='text').map(b=>b.text).join('');
+    try{return JSON.parse(text)}catch{throw{code:'invalid_json'}}
+  }catch(e){
+    if(e?.code&&!(e instanceof Anthropic.APIError))throw e;
+    if(e instanceof Anthropic.APIUserAbortError)throw{code:'cancelled'};
+    if(e instanceof Anthropic.AuthenticationError||e instanceof Anthropic.PermissionDeniedError)throw{code:'bad_key'};
+    if(e instanceof Anthropic.RateLimitError)throw{code:'rate_limited'};
+    if(e instanceof Anthropic.APIConnectionError)throw{code:'offline'};
+    if(e instanceof Anthropic.APIError)throw{code:'api',detail:e.message};
+    throw e;
+  }
+}
 $('#read').onclick=async()=>{
-  const sample=await sampleP;
-  if(!sample){status('Reading needs Claude. Open this page inside Claude to use it; you can still type components below.',true);return}
-  const lim=await sample.limits().catch(()=>null);
-  if(!lim?.images){status('This view cannot send images to Claude.',true);return}
-  const on=files.filter(f=>f.on),imgs=on.slice(0,lim.images.maxCount).map(f=>f.blob);
+  const sample=inClaude?await sampleP:null;
+  let max=8;
+  if(sample){const lim=await sample.limits().catch(()=>null);if(!lim?.images){status('This view cannot send images to Claude.',true);return}max=lim.images.maxCount}
+  else if(inClaude){status('Reading needs Claude, which is not available in this view. You can still type components below.',true);return}
+  else if(!apiKey){status('Add your Anthropic API key above to read tech packs here.',true);$('#apikey').focus();return}
+  const on=files.filter(f=>f.on),imgs=on.slice(0,max).map(f=>f.blob);
   const text=on.map(f=>f.text).filter(t=>t.trim()).join('\n---\n').slice(0,60000);
   const input=PROMPT+(text?`\n\nText layer of the same pages (use it to read small print exactly; the images show which text belongs to which box):\n${text}`:'');
   ctl=new AbortController();
   $('#read').disabled=true;$('#stop').hidden=false;
   status(`Reading ${imgs.length} image${imgs.length>1?'s':''}… usually 20–60 seconds.`+(on.length>imgs.length?` (Only the first ${imgs.length} are sent.)`:''));
   try{
-    const data=await sample.json(input,{images:imgs,signal:ctl.signal});
+    const data=sample?await sample.json(input,{images:imgs,signal:ctl.signal}):await apiRead(input,imgs,ctl.signal);
     const arr=(Array.isArray(data)?data:data?.components||[]).filter(x=>x&&typeof x==='object');
     if(!arr.length)throw{code:'empty'};
     S.comps=arr.map(x=>Object.fromEntries(F.map(f=>[f,String(x[f]??'').trim()])));S.locOn={};
     S.sample=false;drawComps();drawOut();
     const nl=groups().filter(g=>g.loc).length;status(`Read ${arr.length} components.${nl?` ${nl} material${nl>1?'s':''} can be localized (see the blue box).`:''} Check them below, then copy the rows.`);
   }catch(e){
-    const m={cancelled:'Stopped.',not_granted:'Claude was not allowed for this page.',rate_limited:'Too many requests just now. Try again in a minute.',invalid_json:'Claude answered in an unexpected format. Try again, or crop the image to the component boxes.',image_rejected:'That image could not be used. Try a PNG or JPEG screenshot.',refused:'Claude could not read this file.',empty:'No component boxes found. Make sure the BOM page is ticked.'};
+    const m={cancelled:'Stopped.',not_granted:'Claude was not allowed for this page.',rate_limited:'Too many requests just now. Try again in a minute.',invalid_json:'Claude answered in an unexpected format. Try again, or crop the image to the component boxes.',image_rejected:'That image could not be used. Try a PNG or JPEG screenshot.',refused:'Claude could not read this file.',empty:'No component boxes found. Make sure the BOM page is ticked.',bad_key:'Anthropic did not accept the API key. Check it, or press Forget and enter a new one.',offline:"Couldn't reach Anthropic. Check your connection and try again.",sdk:"Couldn't load the Anthropic library. Check your connection and try again.",api:'Anthropic returned an error: '+(e?.detail||'unknown')};
     status(m[e?.code]||'Something went wrong. Try again.',e?.code!=='cancelled');
   }finally{$('#read').disabled=!files.some(f=>f.on);$('#stop').hidden=true;ctl=null}
 };
@@ -489,7 +549,8 @@ const hot=window.claude?.hot;
 hot?.snapshot?.(()=>S);
 hot?.ready?hot.ready(start):start(hot?.data??{});
 (window.claude?.use?window.claude.use('db'):Promise.resolve(null)).catch(()=>null).then(db=>{if(db)connect(db);else for(const k in LISTS){mode[k]='local';storeNote(k)}});
-sampleP.then(s=>{if(!s)status('Open this page in Claude to read tech packs automatically. Editing and copying work anywhere.')});
+if(inClaude)sampleP.then(s=>{if(!s)status('Reading tech packs needs Claude, which is not available in this view. Editing and copying still work.')});
+else if(!apiKey)status('To read tech packs here, add your Anthropic API key above.');
 }
 </script>
 </body>

@@ -11,11 +11,18 @@ A single-page tool that turns a footwear tech pack bill of materials (BOM) into 
 
 ## Running it
 
-`index.html` is the whole app. It is built to run as a Claude artifact:
+`index.html` is the whole app, with no build step. It runs in two places.
 
-- **Reading tech packs** uses Claude through the artifact's `sample` capability (with images).
+### As a Claude artifact
+
+- **Reading tech packs** uses Claude through the artifact's `sample` capability (with images), on the viewer's own Claude account.
 - **Suppliers and PIC** and the **Localization list** are kept in the artifact's shared database (`db` capability), so everyone with access sees the same lists.
 
-Opened as a plain web page outside Claude, editing and copying still work, but reading tech packs is unavailable and the two lists are saved only in that browser.
+### As a website (GitHub Pages)
+
+Turn it on in **Settings → Pages**: Source **Deploy from a branch**, branch **main**, folder **/ (root)**. GitHub Pages on a private repository needs a paid GitHub plan; on a free plan, make the repository public first.
+
+- **Reading tech packs** needs each person's own Anthropic API key, entered in the app. The key is kept only in that browser's local storage and sent only to Anthropic (`api.anthropic.com`), and each read is billed to it. The app calls Claude Opus 5.5 through the official Anthropic JavaScript SDK (`@anthropic-ai/sdk` 1.17.0, loaded from jsDelivr), with structured JSON output and server-side refusal fallbacks.
+- **Suppliers and PIC** and the **Localization list** are saved only in that browser, separately for each person.
 
 PDFs are opened in the browser with pdf.js 3.11.174 from cdnjs.
